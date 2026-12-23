@@ -44,8 +44,10 @@ jobs:
         run: npm run validate
       - name: Unit tests (vitest + jsdom), including bundle safety scan
         run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=artifacts/junit.xml
-      - name: Legacy tests (unchanged legacy/test_logic.js)
-        run: node legacy/test_logic.js
+      - name: Legacy tests (unchanged legacy/test_logic.js, run as CommonJS outside the ESM package)
+        run: |
+          cp -r legacy "$RUNNER_TEMP/legacy"
+          cd "$RUNNER_TEMP/legacy" && node test_logic.js
       - name: Package zip
         run: npm run zip
       - uses: actions/upload-artifact@v4
