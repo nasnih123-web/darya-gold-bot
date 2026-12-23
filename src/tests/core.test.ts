@@ -153,19 +153,17 @@ describe("evaluateHalt", () => {
   });
 });
 
-describe("Phase-1 state machine", () => {
-  it("only read-only states are reachable", () => {
+describe("state machine basics (full table tested in state.test.ts)", () => {
+  it("no shortcut from collecting into trading states", () => {
     expect(transition("STOPPED", "COLLECTING").ok).toBe(true);
     expect(transition("COLLECTING", "HALTED").ok).toBe(true);
-    expect(transition("STOPPED", "HALTED").ok).toBe(false);
-    for (const s of ["DRY_RUN", "ARMED_DEMO", "ENTRY_PENDING", "OPEN", "CLOSE_PENDING"] as const) {
-      expect(transition("COLLECTING", s).ok).toBe(false);
-    }
+    for (const s of ["ARMED_DEMO", "ENTRY_PENDING", "OPEN", "CLOSE_PENDING"] as const) expect(transition("COLLECTING", s).ok).toBe(false);
   });
-  it("restore never resumes COLLECTING blindly and flags unknown states", () => {
+  it("restore never resumes COLLECTING blindly; position states need recovery; unknown values flagged", () => {
     expect(restoreState("COLLECTING")).toEqual({ state: "HALTED", recovered: true });
     expect(restoreState("STOPPED")).toEqual({ state: "STOPPED", recovered: false });
-    expect(restoreState("OPEN")).toEqual({ state: "STOPPED", recovered: true });
+    expect(restoreState("OPEN")).toEqual({ state: "RECOVERY_REQUIRED", recovered: true });
+    expect(restoreState("BOGUS")).toEqual({ state: "STOPPED", recovered: true });
     expect(restoreState(undefined)).toEqual({ state: "STOPPED", recovered: false });
   });
 });
