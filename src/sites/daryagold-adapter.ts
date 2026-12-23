@@ -19,7 +19,6 @@ import { READ_FIELDS, READ_FIELD_FA } from "../extension/content/page-reader";
 import { CONTROL_FIELDS } from "../extension/content/controls";
 import { denyReason } from "../extension/content/hints";
 import { DEMO_BREADCRUMB_HREF, DEMO_DOC_TITLE } from "../extension/content/demo-verify";
-import { OPEN_TRADES_HEADERS_OBSERVED } from "../extension/content/open-trades";
 import type { SiteAdapter } from "./site-adapter";
 
 export const DARYAGOLD_ADAPTER: SiteAdapter = Object.freeze({
@@ -46,6 +45,7 @@ export const DARYAGOLD_OBSERVED_ANCHORS = Object.freeze({
   orderCard: Object.freeze({ title: "ثبت سفارش", tabs: Object.freeze(["سریع", "اوردر"]), allowedTab: "سریع", volume: "حجم", stopLoss: "حد ضرر", takeProfit: "حد سود", buy: "خرید", sell: "فروش" }),
   portfolioCard: Object.freeze({ title: "پرتفوی شما", fields: Object.freeze(["موجودی کل", "ارزش پرتفو", "پرتفوی مسدود", "وجه تضمین", "مقدار هر خط"]), typeLabel: "نوع پرتفو", types: Object.freeze(["یک واحدی", "نیم واحدی"]), allowedType: "یک واحدی" }),
   orderBook: Object.freeze({ title: "سفارش ها", divider: "قیمت لحظه‌ای", label: "OBSERVED_ORDER_BOOK" }),
-  openTrades: Object.freeze({ tab: "معاملات باز", headers: OPEN_TRADES_HEADERS_OBSERVED, closeColumn: "بستن معامله", empty: "شما هیچ معامله بازی ندارید" }),
+  // Same list as open-trades.ts OPEN_TRADES_HEADERS_OBSERVED (not imported: adapters never import the close-row module; equality is tested).
+  openTrades: Object.freeze({ tab: "معاملات باز", headers: Object.freeze(["نوع", "مقدار", "قیمت", "زمان", "سود/زیان", "قیمت حراج", "حد سود", "حد ضرر", "ویرایش", "بستن معامله"] as const), closeColumn: "بستن معامله", empty: "شما هیچ معامله بازی ندارید" }),
   denylist: Object.freeze(["بستن (پرتفوی شما)", "افزایش پرتفو", "کاهش پرتفو", "لغو سفارش", "بستن اخبار لحظه‌ای", "یک واحدی", "نیم واحدی", "اوردر"]),
 });

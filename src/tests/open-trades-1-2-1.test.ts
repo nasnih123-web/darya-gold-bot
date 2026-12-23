@@ -88,7 +88,7 @@ describe("DaryaGold adapter: observed anchors (labels only)", () => {
     expect(A.breadcrumbHref).toBe("https://daryagold.com/market/demo");
     expect(A.orderCard.allowedTab).toBe("سریع");
     expect(A.portfolioCard.allowedType).toBe("یک واحدی");
-    expect(A.openTrades.headers.at(-1)).toBe("بستن معامله");
+    expect([...A.openTrades.headers]).toEqual([...OPEN_TRADES_HEADERS_OBSERVED]);
     expect(JSON.stringify(A)).not.toMatch(/[0-9]{5,}/); // no balances / prices
   });
 });
