@@ -1,8 +1,8 @@
 {
   "name": "darya-gold-bot",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "DaryaGold demo-mazaneh latency research extension (MV3). Demo only. Phase 1: read-only.",
+  "description": "DaryaGold demo-mazaneh latency research extension (MV3). Demo only. Phases 2-4: logging, analysis, dry-run simulation; no trading clicks.",
   "type": "module",
   "license": "UNLICENSED",
   "engines": {

@@ -26,7 +26,17 @@ export interface ExportBundle {
   readonly events: readonly ExportEvent[];
 }
 
-const iso = (ms: number | null | undefined): string => (ms === null || ms === undefined || !Number.isFinite(ms) ? "" : new Date(ms).toISOString());
+/**
+ * ISO-8601 UTC built from UTC components (does not rely on Date.prototype.toISOString, which was
+ * observed to be overridden in one development environment).
+ */
+export function isoUtc(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getUTCFullYear(), 4)}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}.${p(d.getUTCMilliseconds(), 3)}Z`;
+}
+const iso = isoUtc;
 
 /** RFC 4180 field escaping; formula-leading characters are neutralised for spreadsheet safety. */
 export function csvField(v: unknown): string {

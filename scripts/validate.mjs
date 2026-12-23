@@ -24,7 +24,8 @@ check(m.content_scripts?.[0]?.all_frames === false, "content script must not run
 check(!("externally_connectable" in m) && !("web_accessible_resources" in m), "no externally_connectable / web_accessible_resources");
 check(m.background?.service_worker === "background.js", "service worker must be background.js");
 for (const f of [m.background.service_worker, ...m.content_scripts[0].js, m.action.default_popup]) check(existsSync(join("dist", f)), `missing dist file: ${f}`);
-for (const f of ["dist/content.js"]) {
+check(existsSync("dist/popup.js"), "missing dist file: popup.js");
+for (const f of ["dist/content.js", "dist/popup.js"]) {
   try { execFileSync(process.execPath, ["--check", f]); } catch { errors.push(`syntax error in ${f}`); }
 }
 try { execFileSync(process.execPath, ["--input-type=module", "--check"], { input: readFileSync("dist/background.js") }); } catch { errors.push("syntax error in dist/background.js"); }

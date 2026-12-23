@@ -72,7 +72,7 @@ describe("read-only phase: no trading path in shipped source", () => {
   });
 
   it("built bundle (if present) also has no click/dispatch", () => {
-    for (const f of ["dist/content.js", "dist/background.js"]) {
+    for (const f of ["dist/content.js", "dist/background.js", "dist/popup.js"]) {
       if (!existsSync(f)) continue;
       const code = readFileSync(f, "utf8");
       expect(/\.click\s*\(/.test(code)).toBe(false);

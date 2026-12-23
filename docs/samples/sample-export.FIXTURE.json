@@ -1,0 +1,70 @@
+{
+ "schema": 1,
+ "provenance": "FIXTURE_TEST_DATA",
+ "exportedAtUtcMs": 1767247300000,
+ "exportedAtIso": "2026-01-01T06:01:40.000Z",
+ "note": "دادهٔ ساختگی آزمون (FIXTURE) — داده‌ی واقعی بازار نیست.",
+ "mazaneh": [
+  {
+   "tsUtcMs": 1767247205000,
+   "price": 50000,
+   "kind": "DISPLAYED_INDICATIVE",
+   "selector": "#FIXTURE",
+   "seq": 1
+  },
+  {
+   "tsUtcMs": 1767247241000,
+   "price": 50005,
+   "kind": "DISPLAYED_INDICATIVE",
+   "selector": "#FIXTURE",
+   "seq": 2
+  },
+  {
+   "tsUtcMs": 1767247277000,
+   "price": 50010,
+   "kind": "DISPLAYED_INDICATIVE",
+   "selector": "#FIXTURE",
+   "seq": 3
+  }
+ ],
+ "ounce": [
+  {
+   "sourceId": "FIXTURE",
+   "sourceName": "FIXTURE (test data)",
+   "price": 2600,
+   "kind": "DISPLAYED_INDICATIVE",
+   "bid": null,
+   "ask": null,
+   "updatedAtUtcMs": 1767247200000,
+   "receivedAtUtcMs": 1767247202500
+  },
+  {
+   "sourceId": "FIXTURE",
+   "sourceName": "FIXTURE (test data)",
+   "price": 2600.5,
+   "kind": "DISPLAYED_INDICATIVE",
+   "bid": null,
+   "ask": null,
+   "updatedAtUtcMs": 1767247230000,
+   "receivedAtUtcMs": 1767247232500
+  },
+  {
+   "sourceId": "FIXTURE",
+   "sourceName": "FIXTURE (test data)",
+   "price": 2601,
+   "kind": "DISPLAYED_INDICATIVE",
+   "bid": null,
+   "ask": null,
+   "updatedAtUtcMs": 1767247260000,
+   "receivedAtUtcMs": 1767247262500
+  }
+ ],
+ "events": [
+  {
+   "tsUtcMs": 1767247200000,
+   "level": "info",
+   "code": "FIXTURE",
+   "message": "نمونهٔ ساختگی — دادهٔ واقعی نیست"
+  }
+ ]
+}
