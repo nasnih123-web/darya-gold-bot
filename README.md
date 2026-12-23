@@ -1,7 +1,7 @@
 # darya-gold-bot — ربات تشخیص تأخیر مظنهٔ دریاگلد (فقط دمو)
 
-> نسخه: **1.1.0-dev** (در حال اصلاح؛ هیچ Release، Tag یا Merge ساخته نشده است) · شاخه: `fix/realtime-xau-fx-latency-demo-validation` (پایه: `feature/latency-bot`)
-> تنها مسیر مجاز: `https://daryagold.com/market/demo/mazaneh` (بدون www، بدون پورت)
+> نسخه: **1.2.0-dev** (در حال اصلاح؛ هیچ Release، Tag یا Merge ساخته نشده است) · شاخه: `fix/realtime-xau-fx-latency-demo-validation` (پایه: `feature/latency-bot`)
+> تنها مسیر مجاز برای پنل دریاگلد (و تنها سایتی که اصلاً کد کلیک دارد): `https://daryagold.com/market/demo/mazaneh` (بدون www، بدون پورت). از 1.2: سایت‌های دیگری که مالک در popup اضافه کند **فقط مشاهده و اندازه‌گیری تأخیر** دارند ([`MULTISITE_REALTIME.md`](docs/reports/MULTISITE_REALTIME.md)).
 > پیش‌فرض: **اجرای خشک — هیچ کلیکی انجام نمی‌شود.**
 
 ## هشدارهای مهم
@@ -11,6 +11,7 @@
 - **کد کلیک وجود دارد:** `src/extension/content/dom-actuator.ts` (کلاس `DomPageActuator`) تنها کدی است که روی صفحه کلیک می‌کند و در `src/extension/content/app.ts` وصل است. گزارش‌های قدیمی که می‌گفتند «هیچ کد کلیکی وجود ندارد» مربوط به فازهای پیش از ۷ بودند و اصلاحیه گرفته‌اند.
 - **کلیک عملیاتی در سطح ساخت قفل است (از 1.1):** تیک «اعلام مالک» یا عبارت USER_DECLARED **سند مجوز نیست**. تا وقتی مالک رکورد مجوز کتبی پشتیبانی دریاگلد را در `permission/WRITTEN_PERMISSION.json` ثبت نکند و افزونه دوباره ساخته نشود، `DomPageActuator` هر کلیک را رد می‌کند و فعال‌سازی دمو ممکن نیست ([`permission/README.md`](permission/README.md)). در مخزن فعلی چنین رکوردی **وجود ندارد**. موفقیت آزمون فنی به معنی مجازبودن ربات نیست؛ استفاده ممکن است به محدودیت یا مسدودی حساب منجر شود.
 - هیچ سودی تضمین نمی‌شود. منبع رایگان اونس (gold-api.com) دقیقاً هر ۳۰ ثانیه تغییر می‌کند (اندازه‌گیری‌شده) و برای تأخیرهای کوتاه کافی نیست. منابع WebSocket (goldprice.dev، Tiingo) پیاده شده‌اند ولی کلید مالک لازم دارند و تا اندازه‌گیری کیفیت روی دادهٔ واقعی «تأییدنشده» و غیرعملیاتی‌اند ([`REALTIME_SOURCE_BENCHMARK.md`](docs/reports/REALTIME_SOURCE_BENCHMARK.md)).
+- **1.2:** اونس لحظه‌ای بدون کلید از شاخص `XAU-USD` صرافی OKX (WebSocket عمومی، میانهٔ فاصلهٔ تغییر ~۰٫۲۳ ث در اندازه‌گیری سندباکس آمریکا؛ از ایران آزموده نشده؛ شاخص ترکیبی است نه قیمت قابل‌معامله؛ پیش‌فرض خاموش — مالک طبق قوانین OKX تصمیم می‌گیرد). تأخیر با بازهٔ اطمینان و کف وضوح برآورد می‌شود و ۱۰۰٪ دقیق نیست. سود فقط به‌صورت کاغذی (پیش‌بینی در برابر واقعی) سنجیده می‌شود.
 - **نرخ USD/IRR معتبر عملیاتی نیست**؛ مدل بدون ارز پیش‌فرض خاموش است (`allowNoFxModel = false`) و هرگز معاملهٔ خودکار نمی‌دهد.
 - **روی صفحهٔ واقعی دریاگلد و حساب دموی واقعی آزموده نشده است.** همهٔ آزمون‌های مرورگر روی صفحهٔ آزمایشی محلی (FIXTURE) در Chromium واقعی اجرا شده‌اند.
 
@@ -74,6 +75,7 @@
 کالیبراسیون در `chrome.storage.local`؛ تاریخچه، تنظیمات ریسک، دفتر روزانه، وضعیت ماشین و معاملات در IndexedDB. «Reload» یا جایگزینی پوشهٔ افزونه آن‌ها را حذف نمی‌کند؛ کلیدهای جدید نسخهٔ 1.0 با مقادیر امن پیش‌فرض اضافه می‌شوند و هیچ تنظیم موجودی تغییر نمی‌کند. کالیبراسیون قدیمی «بستن معامله» (پیش از 1.0) چون با قواعد جدید معتبر نیست حذف می‌شود و باید دوباره انجام شود. **حذف افزونه** همهٔ داده‌ها را پاک می‌کند؛ پیش از آن از popup خروجی بگیرید.
 
 ## گزارش‌ها
+- 1.2: [`MULTISITE_REALTIME.md`](docs/reports/MULTISITE_REALTIME.md) (منابع رایگان اونس، تجزیهٔ تأخیر، چندسایتی، معاملات کاغذی، جدول صداقت)
 - 1.1 (اصلاحی): [`REMEDIATION_AUDIT.md`](docs/reports/REMEDIATION_AUDIT.md) · [`REALTIME_SOURCE_BENCHMARK.md`](docs/reports/REALTIME_SOURCE_BENCHMARK.md) · [`REMEDIATION_PHASES_3_4.md`](docs/reports/REMEDIATION_PHASES_3_4.md)
 - آزمون نهایی 1.0.0-rc: [`docs/reports/FINAL_TEST_REPORT.md`](docs/reports/FINAL_TEST_REPORT.md) · فاز ۷: [`docs/reports/PHASE_7_EXECUTION.md`](docs/reports/PHASE_7_EXECUTION.md)
 - فازهای قبل: `PHASE_0_AUDIT.md` تا `PHASE_6_STATE_MACHINE.md`، `REAL_PAGE_NOTES.md`
