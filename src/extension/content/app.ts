@@ -43,6 +43,7 @@ import { DEFAULT_COST_CONFIG, roundTripCostLines } from "../../core/accounting/c
 import { SIZING_FA, TPSL_FA, type LimitName } from "../../core/risk/sizing";
 import { DAILY_FA } from "../../core/risk/daily";
 import type { RiskPanelView } from "../panel/panel";
+import { CANCEL_FA, SignalTracker, type TrackedSignal } from "../../core/strategy/signal-tracker";
 
 export interface AppDeps {
   readonly doc: Document;
@@ -144,7 +145,16 @@ export class ContentApp {
   chart: ChartData | null = null;
   analysis: LiveAnalysis | null = null;
   spread: FieldRead | null = null;
-  private lastAnalysisAt = Number.NEGATIVE_INFINITY;
+  private lastChartAt = Number.NEGATIVE_INFINITY;
+  /** 1.1: event-driven signal lifecycle (no cached 30/60 s decision can authorise an entry). */
+  readonly tracker = new SignalTracker();
+  private evalInFlight: Promise<void> | null = null;
+  private evalAgain = false;
+  private lastCancelLogged: string | null = null;
+  /** Observation time of the last effective mazaneh change. */
+  lastDaryaChangeAtUtcMs: number | null = null;
+  /** Evaluations requested by effective input changes (diagnostics/tests). */
+  evaluations = 0;
   readonly events: { tsUtcMs: number; level: EventLevel; text: string }[] = [];
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private hostGuard: MutationObserver | null = null;
@@ -310,19 +320,15 @@ export class ContentApp {
     this.demo = verifyDemo(this.deps.doc, href, this.calibration.demoIndicator);
     this.account = readAccount(this.deps.doc, this.calibration);
     this.revalidateControls();
-    try {
-      const r = await this.deps.send({ type: "GET_OUNCE" });
-      if (r.ok && "ounce" in r) this.ounce = r.ounce;
-      else if (!r.ok) this.log("warn", "OUNCE_MSG", `دریافت اونس از سرویس‌ورکر ناموفق: ${r.error}`);
-    } catch (e) {
-      this.storageOk = false;
-      this.log("error", "SW_UNREACHABLE", `ارتباط با سرویس‌ورکر قطع است: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    await this.pullOunce();
     this.spread = readField(this.deps.doc, this.calibration.spread);
-    if (now - this.lastAnalysisAt >= 30_000) {
-      this.lastAnalysisAt = now;
-      await this.refreshAnalysis();
+    // Chart is display-only and may refresh slowly; the DECISION is re-evaluated on every effective
+    // input change (pullOunce / recordSample → requestEvaluation), never on a 30 s timer.
+    if (now - this.lastChartAt >= 30_000) {
+      this.lastChartAt = now;
+      await this.refreshChart();
     }
+    if (this.analysis === null) this.requestEvaluation();
     await this.risk.tickClock();
     if (this.store.storageError) this.storageOk = false;
     const num = (r: FieldRead) => (r.status === "OK" ? r.value : null);
@@ -355,20 +361,115 @@ export class ContentApp {
     this.renderNow();
   }
 
-  /** Chart + analysis from REAL logged data in the service worker (never fixtures). */
-  async refreshAnalysis(): Promise<void> {
-    const v = (r: FieldRead | undefined | null) => (r && r.status === "OK" ? r.value : null);
+  /** Asks the service worker for the newest ounce snapshot; a NEW publication is an effective XAU change. */
+  async pullOunce(): Promise<void> {
+    try {
+      const r = await this.deps.send({ type: "GET_OUNCE" });
+      if (r.ok && "ounce" in r) {
+        const prev = this.ounce?.quote ?? null;
+        this.ounce = r.ounce;
+        const q = r.ounce.quote;
+        if (q && (!prev || prev.updatedAtUtcMs !== q.updatedAtUtcMs || prev.price !== q.price)) {
+          this.tracker.onXau(q.price, q.updatedAtUtcMs, this.sched.now());
+          this.noteCancel();
+          this.requestEvaluation();
+        }
+      } else if (!r.ok) this.log("warn", "OUNCE_MSG", `دریافت اونس از سرویس‌ورکر ناموفق: ${r.error}`);
+    } catch (e) {
+      this.storageOk = false;
+      this.log("error", "SW_UNREACHABLE", `ارتباط با سرویس‌ورکر قطع است: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Chart from REAL logged data in the service worker (display only). */
+  async refreshChart(): Promise<void> {
     try {
       const c = await this.deps.send({ type: "GET_CHART", windowMs: 2 * 3600_000 });
       if (c.ok && "chart" in c) this.chart = c.chart;
+    } catch {
+      // Display only.
+    }
+  }
+
+  /** Coalesced re-evaluation after an effective input change (one in flight, one queued). */
+  requestEvaluation(): void {
+    if (this.evalInFlight) {
+      this.evalAgain = true;
+      return;
+    }
+    this.evalInFlight = (async () => {
+      do {
+        this.evalAgain = false;
+        await this.evaluateNow();
+      } while (this.evalAgain);
+    })().finally(() => {
+      this.evalInFlight = null;
+    });
+  }
+
+  /** Waits for any queued evaluation (tests / pre-action). */
+  async settleEvaluation(): Promise<void> {
+    while (this.evalInFlight) await this.evalInFlight;
+  }
+
+  /** Recomputes the decision from the freshest REAL logged rows and hands it to the tracker. */
+  async evaluateNow(): Promise<void> {
+    const v = (r: FieldRead | undefined | null) => (r && r.status === "OK" ? r.value : null);
+    this.evaluations += 1;
+    try {
       const a = await this.deps.send({
         type: "GET_ANALYSIS",
         account: { portfolioValue: v(this.account?.portfolioValue), blockedAmount: v(this.account?.blockedAmount), margin: v(this.account?.margin), volume: this.volume, displayedSpreadLines: v(this.spread) },
       });
-      if (a.ok && "analysis" in a) this.analysis = a.analysis;
+      if (a.ok && "analysis" in a) {
+        this.analysis = a.analysis;
+        const dd = a.analysis.decision;
+        if (dd.inputs) {
+          this.tracker.apply(
+            {
+              computedAtUtcMs: a.analysis.computedAtUtcMs,
+              direction: dd.direction,
+              expectedNetLines: dd.expectedNetLines,
+              expiresAtUtcMs: dd.expiresAtUtcMs,
+              autoTradeEligible: dd.autoTradeEligible === true,
+              executionLatencyMs: dd.executionLatencyMs ?? null,
+              remainingOpportunityWindowMs: dd.remainingOpportunityWindowMs ?? null,
+              rejectionsFa: dd.rejectionsFa,
+              inputs: dd.inputs,
+            },
+            this.sched.now(),
+          );
+          this.noteCancel();
+        }
+      }
     } catch {
-      // Analysis is advisory; failure leaves values «نامشخص».
+      // Analysis is advisory; failure leaves values «نامشخص» and no signal.
     }
+  }
+
+  /** Logs a signal cancellation once. */
+  private noteCancel(): void {
+    const c = this.tracker.state().lastCancel;
+    if (!c || !c.signalId) return;
+    const key = `${c.signalId}:${c.reason}`;
+    if (key === this.lastCancelLogged) return;
+    this.lastCancelLogged = key;
+    this.log("info", "SIGNAL_CANCEL", `${CANCEL_FA[c.reason]} (${c.signalId})`);
+  }
+
+  private signalEnv(now: number) {
+    return { ounceFreshness: classifyFreshness(this.ounce?.quote ?? null, now), daryaLastChangeAtUtcMs: this.lastDaryaChangeAtUtcMs, fxValid: null };
+  }
+
+  private toEntrySignal(s: TrackedSignal): EntrySignal {
+    return {
+      id: s.id,
+      direction: s.direction,
+      expectedNetLines: s.expectedNetLines,
+      expiresAtUtcMs: s.expiresAtUtcMs,
+      autoTradeEligible: s.autoTradeEligible,
+      reason: `${s.modelVersion}; xau@${s.inputs.xauPublishedAtUtcMs ?? "?"} darya@${s.inputs.daryaObservedAtUtcMs ?? "?"}; window ${s.remainingOpportunityWindowMs ?? "?"} ms vs exec ${s.executionLatencyMs ?? "?"} ms`,
+    };
   }
 
   async start(): Promise<void> {
@@ -449,13 +550,26 @@ export class ContentApp {
    * Called by the click executor immediately before an entry click: re-reads the page NOW and
    * evaluates the ten-condition gate independently (machine treated as armed, no position).
    */
-  freshEntryGate(req: EntryRequest) {
+  async freshEntryGate(req: EntryRequest) {
+    const since = this.sched.now();
     this.watcher.readNow();
     this.demo = verifyDemo(this.deps.doc, this.deps.win.location.href, this.calibration.demoIndicator);
     this.account = readAccount(this.deps.doc, this.calibration);
     this.revalidateControls();
     this.spread = readField(this.deps.doc, this.calibration.spread);
-    const sig = this.currentSignal();
+    // 1.1 §7.6: recompute from the freshest valid data RIGHT NOW (newest ounce, newest logged rows);
+    // only a signal (re)applied by this evaluation may authorise the click.
+    let sig: EntrySignal | null;
+    if (this.deps.testSignalSource) sig = this.deps.testSignalSource();
+    else {
+      await this.settleEvaluation();
+      await this.pullOunce();
+      await this.settleEvaluation();
+      await this.evaluateNow();
+      const now = this.sched.now();
+      const t = this.tracker.freshForAction(now, since, this.signalEnv(now));
+      sig = t ? this.toEntrySignal(t) : null;
+    }
     return this.engine.gateForFreshEntry(this.snapshot(), sig && sig.direction === req.side ? sig : null);
   }
 
@@ -475,12 +589,16 @@ export class ContentApp {
     return { tp: price + dir * tpLines, sl: price - dir * slLines };
   }
 
-  /** Current strategy signal from the REAL-data analysis (null when none). */
+  /**
+   * Current strategy signal from the tracker (null when none, expired, cancelled, or when a newer input
+   * arrived and has not been evaluated yet). `this.analysis` alone never yields a signal.
+   */
   currentSignal(): EntrySignal | null {
     if (this.deps.testSignalSource) return this.deps.testSignalSource();
-    const a = this.analysis;
-    if (!a || !a.decision.direction || a.decision.expectedNetLines === null || a.decision.expiresAtUtcMs === null) return null;
-    return { id: `${a.computedAtUtcMs}-${a.decision.direction}`, direction: a.decision.direction, expectedNetLines: a.decision.expectedNetLines, expiresAtUtcMs: a.decision.expiresAtUtcMs, autoTradeEligible: a.decision.autoTradeEligible === true, reason: `lag ${a.lag.lagSec ?? "?"}s, residual ${a.fair?.residualLines ?? "?"} lines` };
+    const now = this.sched.now();
+    const t = this.tracker.current(now, this.signalEnv(now));
+    this.noteCancel();
+    return t ? this.toEntrySignal(t) : null;
   }
 
   private async recordSample(s: MazanehSample): Promise<void> {
@@ -490,6 +608,10 @@ export class ContentApp {
       await this.deps.kv.write<PersistedLastMazaneh>(KEYS.lastMazaneh, { price: s.price, seq: s.seq, tsUtcMs: s.tsUtcMs });
       const r = await this.deps.send({ type: "RECORD_MAZANEH", sample: s });
       if (!r.ok) throw new Error(r.error);
+      // Effective mazaneh change ⇒ residual must be re-evaluated (spec §7.2).
+      this.lastDaryaChangeAtUtcMs = s.tsUtcMs;
+      this.tracker.onDarya(s.tsUtcMs);
+      this.requestEvaluation();
     } catch {
       this.storageOk = false;
     }

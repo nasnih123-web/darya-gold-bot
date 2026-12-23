@@ -528,3 +528,30 @@ describe("controls in the panel (integration, DomPageActuator not ready)", () =>
     await a2.app.dispose();
   });
 });
+
+describe("1.1: no stale analysis path (FIXTURE page)", () => {
+  it("a cached analysis object alone never yields a signal; an effective mazaneh change triggers a re-evaluation; the pre-click gate recomputes", async () => {
+    const dom = page();
+    const sent: Request[] = [];
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const { app } = makeApp(dom, backend, sent);
+    await app.init();
+    await app.start();
+    expect(app.state).toBe("COLLECTING");
+    app.analysis = { computedAtUtcMs: 1, decision: { direction: "BUY", expectedNetLines: 30, expiresAtUtcMs: Number.MAX_SAFE_INTEGER, costLines: 12, safetyMarginLines: 4, rejectionsFa: [], autoTradeEligible: true, mode: "DRY_RUN_ONLY" } } as unknown as LiveAnalysis;
+    expect(app.currentSignal()).toBeNull();
+    const before = sent.filter((r) => r.type === "GET_ANALYSIS").length;
+    await (app as unknown as { recordSample(s: MazanehSample): Promise<void> }).recordSample({ tsUtcMs: app.sched.now(), price: 52_700, kind: "DISPLAYED_INDICATIVE", selector: "#p", seq: 999 });
+    await app.settleEvaluation();
+    expect(sent.filter((r) => r.type === "GET_ANALYSIS").length).toBeGreaterThan(before);
+    expect(app.lastDaryaChangeAtUtcMs).toBe(app.sched.now());
+    const n = sent.length;
+    const g = await app.freshEntryGate({ tradeId: "t", side: "BUY", volume: 1 });
+    const after = sent.slice(n).map((r) => r.type);
+    expect(after).toContain("GET_OUNCE");
+    expect(after).toContain("GET_ANALYSIS");
+    expect(g.failed).toContain("G9_NET_EDGE"); // no fresh signal from the (empty) fixture analysis
+    await app.dispose();
+  });
+});

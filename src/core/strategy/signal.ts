@@ -103,6 +103,8 @@ export interface SignalInputs {
   readonly safetyMarginLines: number;
   readonly accountValid: boolean;
   readonly positionFlat: boolean;
+  /** Measured page/network execution latency (ms) when known; the configured value is the floor. */
+  readonly measuredExecutionLatencyMs?: number | null;
 }
 
 export interface Signal {
@@ -141,6 +143,10 @@ export interface SignalDecision {
   readonly rejections: readonly RejectionReason[];
   /** Computed numbers even when rejected (for the panel / log). */
   readonly expectedNetLines: number | null;
+  /** ExecutionLatency used for the timing check (ms). */
+  readonly executionLatencyMs: number;
+  /** RemainingOpportunityWindow = end of the expected reaction interval − now (ms); null without a lag model. */
+  readonly remainingOpportunityWindowMs: number | null;
 }
 
 /** Wilson score lower bound (95 %). */
@@ -174,12 +180,17 @@ export function evaluateSignal(i: SignalInputs, cfg: SignalConfig = DEFAULT_SIGN
   const implied = f.residualLines + i.daryaChangeSinceAnchor;
   if (implied !== 0 && i.daryaChangeSinceAnchor / implied >= 0.8) r.push("DARYA_ALREADY_MOVED");
   // Timing: the correction is expected within the lag interval after publication.
+  // ExecutionLatency vs RemainingOpportunityWindow (spec §5.5, §7.7–7.8): the entry must be completed
+  // (and an exit be possible) before the expected correction ends.
   let expires = i.nowUtcMs;
+  const execLatency = Math.max(cfg.executionTimeMs, Number.isFinite(i.measuredExecutionLatencyMs) ? (i.measuredExecutionLatencyMs as number) : 0);
+  let remaining: number | null = null;
   if (i.lag.intervalMs) {
     const windowEnd = i.xauChangePublishedAt + i.lag.intervalMs[1];
-    if (i.nowUtcMs >= windowEnd) r.push("WINDOW_PASSED");
-    else if (windowEnd - i.nowUtcMs < 2 * cfg.executionTimeMs) r.push("INSUFFICIENT_TIME");
-    expires = Math.min(windowEnd - cfg.executionTimeMs, i.nowUtcMs + cfg.maxValidityMs);
+    remaining = windowEnd - i.nowUtcMs;
+    if (remaining <= 0) r.push("WINDOW_PASSED");
+    else if (remaining < 2 * execLatency) r.push("INSUFFICIENT_TIME");
+    expires = Math.min(windowEnd - execLatency, i.nowUtcMs + cfg.maxValidityMs);
   }
   const gross = Math.abs(f.expectedRemainingLines);
   const penalty = unc === null ? null : cfg.uncertaintyK * unc;
@@ -190,7 +201,7 @@ export function evaluateSignal(i: SignalInputs, cfg: SignalConfig = DEFAULT_SIGN
   if (!i.positionFlat) r.push("POSITION_NOT_FLAT");
 
   if (r.length > 0 || net === null || penalty === null || score === null || i.lag.lagMs === null || i.lag.intervalMs === null) {
-    return { signal: null, rejections: r, expectedNetLines: net };
+    return { signal: null, rejections: r, expectedNetLines: net, executionLatencyMs: execLatency, remainingOpportunityWindowMs: remaining };
   }
   return {
     signal: {
@@ -220,6 +231,8 @@ export function evaluateSignal(i: SignalInputs, cfg: SignalConfig = DEFAULT_SIGN
     },
     rejections: [],
     expectedNetLines: net,
+    executionLatencyMs: execLatency,
+    remainingOpportunityWindowMs: remaining,
   };
 }
 

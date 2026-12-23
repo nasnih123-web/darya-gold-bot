@@ -5,7 +5,8 @@
 import { buildDaryaSeries, buildOunceSeries, qualityReport, type SeriesPoint } from "../market-data/align";
 import type { MazanehSample, OunceQuote, Freshness } from "../market-data/types";
 import { classifyFreshness } from "../market-data/ounce";
-import { DEFAULT_LAG_CONFIG, estimateLag, type LagConfidence, type LagConfig, type LagFlag } from "../latency/lag";
+import { DEFAULT_LAG_CONFIG, estimateLag, type LagConfidence, type LagConfig, type LagEstimate, type LagFlag } from "../latency/lag";
+import { SIGNAL_MODEL_VERSION, type SignalInputRefs } from "../strategy/signal-tracker";
 import { computeFairValue, PRIOR_PARAMS, type FairValueParams } from "../fair-value/model";
 import { DEFAULT_COST_CONFIG, marginCheck, roundTripCostLines, type CostConfig } from "../accounting/costs";
 import { DEFAULT_SIGNAL_CONFIG, evaluateSignal, REJECTION_FA, type Direction } from "../strategy/signal";
@@ -56,6 +57,11 @@ export interface LiveAnalysis {
     readonly expiresAtUtcMs: number | null;
     readonly rejectionsFa: readonly string[];
     readonly autoTradeEligible: boolean;
+    readonly executionLatencyMs: number | null;
+    readonly remainingOpportunityWindowMs: number | null;
+    readonly modelVersion: string;
+    /** Exact inputs of this decision (the tracker accepts it only when they are the newest). */
+    readonly inputs: SignalInputRefs;
     readonly mode: "DRY_RUN_ONLY";
   };
   readonly ounceFreshness: Freshness;
@@ -65,15 +71,30 @@ export function liveAnalysis(
   rows: { ounce: readonly OunceQuote[]; mazaneh: readonly MazanehSample[] },
   account: AccountInputs,
   nowUtcMs: number,
-  opts: { lagCfg?: LagConfig; cost?: CostConfig } = {},
+  opts: { lagCfg?: LagConfig; cost?: CostConfig; lag?: LagEstimate } = {},
 ): LiveAnalysis {
   const lagCfg = opts.lagCfg ?? { ...DEFAULT_LAG_CONFIG, bootstrapIterations: 100 };
   const cost = opts.cost ?? DEFAULT_COST_CONFIG;
   const o = buildOunceSeries(rows.ounce);
   const d = buildDaryaSeries(rows.mazaneh);
   const q = qualityReport(o, d);
-  const lag = estimateLag(o.series, d.series, nowUtcMs, lagCfg);
+  // The lag CALIBRATION (expensive, bootstrap) may be supplied from a cache; the DECISION below is always
+  // recomputed from the freshest rows (1.1: no cached decision).
+  const lag = opts.lag ?? estimateLag(o.series, d.series, nowUtcMs, lagCfg);
   const lastX = o.series[o.series.length - 1] ?? null;
+  const lastD = d.series[d.series.length - 1] ?? null;
+  const lastQuote = rows.ounce.length ? rows.ounce[rows.ounce.length - 1] : null;
+  const inputs: SignalInputRefs = {
+    xauPublishedAtUtcMs: lastX ? lastX.t : null,
+    xauPrice: lastX ? lastX.v : null,
+    xauSourceId: lastQuote ? lastQuote.sourceId : null,
+    daryaObservedAtUtcMs: lastD ? lastD.t : null,
+    daryaPrice: lastD ? lastD.v : null,
+    fxPublishedAtUtcMs: null,
+    fxRate: null,
+    fxRateType: null,
+    lagCalibratedAtUtcMs: lag.calibratedAtUtcMs,
+  };
   const fresh = classifyFreshness(lastX ? { updatedAtUtcMs: lastX.t } : null, nowUtcMs);
   const params: FairValueParams =
     lag.confidence === "OK" && lag.eventStudy.plateauBeta !== null && lag.lagMs !== null
@@ -82,7 +103,7 @@ export function liveAnalysis(
   const fv = computeFairValue({ nowUtcMs, xau: o.series, darya: d.series, params });
   const costLines = roundTripCostLines("THEORETICAL", cost, account.displayedSpreadLines);
   const mc = marginCheck({ portfolioValue: account.portfolioValue, blockedAmount: account.blockedAmount, marginPerVolume: account.margin, volume: account.volume ?? 0 });
-  let decision: LiveAnalysis["decision"] = { direction: null, expectedNetLines: null, costLines, safetyMarginLines: cost.safetyMarginLines, expiresAtUtcMs: null, rejectionsFa: ["دادهٔ کافی برای مدل ارزش منصفانه وجود ندارد"], autoTradeEligible: false, mode: "DRY_RUN_ONLY" };
+  let decision: LiveAnalysis["decision"] = { direction: null, expectedNetLines: null, costLines, safetyMarginLines: cost.safetyMarginLines, expiresAtUtcMs: null, rejectionsFa: ["دادهٔ کافی برای مدل ارزش منصفانه وجود ندارد"], autoTradeEligible: false, executionLatencyMs: null, remainingOpportunityWindowMs: null, modelVersion: SIGNAL_MODEL_VERSION, inputs, mode: "DRY_RUN_ONLY" };
   if (fv.ok && lastX) {
     const prevX = [...o.series].reverse().find((p) => p.v !== lastX.v) ?? null;
     const dAt = (t: number) => {
@@ -116,6 +137,10 @@ export function liveAnalysis(
       expiresAtUtcMs: sd.signal?.expiresAtUtcMs ?? null,
       rejectionsFa: sd.rejections.map((r) => REJECTION_FA[r]),
       autoTradeEligible: sd.signal?.autoTradeEligible ?? false,
+      executionLatencyMs: sd.executionLatencyMs,
+      remainingOpportunityWindowMs: sd.remainingOpportunityWindowMs,
+      modelVersion: SIGNAL_MODEL_VERSION,
+      inputs,
       mode: "DRY_RUN_ONLY",
     };
   }

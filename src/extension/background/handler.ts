@@ -9,13 +9,21 @@ import { isRequest, type Response } from "../messages";
 import { KEYS, TypedStore } from "../../storage/kv";
 import type { HistoryDb } from "../../storage/history-db";
 import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align";
-import { chartPoints, liveAnalysis, type LiveAnalysis } from "../../core/analysis/live";
+import { chartPoints, liveAnalysis } from "../../core/analysis/live";
+import { DEFAULT_LAG_CONFIG, estimateLag, type LagEstimate } from "../../core/latency/lag";
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
 import { IdbExecRepo, isExecDoc } from "../../storage/exec-repo";
 import { isTradeRecord } from "../../core/execution/trade-record";
 
 const ANALYSIS_WINDOW_MS = 24 * 3600_000;
-const ANALYSIS_CACHE_MS = 60_000;
+/**
+ * 1.1: the DECISION is never cached (1.0 cached the whole analysis for 60 s). Only the lag CALIBRATION
+ * (bootstrap, expensive) is reused, for at most this long and only while no new XAU/mazaneh row arrived
+ * that changes its row counts by more than `CALIBRATION_MAX_NEW_ROWS`. Its time is reported as
+ * `lag.calibratedAtUtcMs` (spec §5.3 "زمان کالیبراسیون").
+ */
+export const CALIBRATION_MAX_AGE_MS = 5 * 60_000;
+export const CALIBRATION_MAX_NEW_ROWS = 50;
 const MAX_CHART_WINDOW_MS = 24 * 3600_000;
 
 function isOunceState(x: unknown): x is OunceFetchState {
@@ -45,8 +53,8 @@ export function createHandler(deps: HandlerDeps) {
   const fetcher = new OunceFetcher(deps.fetchJson, new KvOunceStateStore(deps.kv), deps.now ?? Date.now);
   const now = deps.now ?? Date.now;
   let dbPromise: Promise<HistoryDb> | null = null;
-  // Derived (recomputable) cache only; losing it on a service-worker restart loses nothing.
-  let analysisCache: { at: number; key: string; value: LiveAnalysis } | null = null;
+  // Derived (recomputable) calibration cache only; losing it on a service-worker restart loses nothing.
+  let calib: { at: number; ounceRows: number; mazRows: number; lag: LagEstimate } | null = null;
   const db = () => (dbPromise ??= deps.openDb().catch((e: unknown) => {
     dbPromise = null;
     throw e;
@@ -84,13 +92,15 @@ export function createHandler(deps: HandlerDeps) {
         }
         case "GET_ANALYSIS": {
           const t = now();
-          const key = JSON.stringify(msg.account);
-          if (analysisCache && analysisCache.key === key && t - analysisCache.at < ANALYSIS_CACHE_MS) return { ok: true, analysis: analysisCache.value };
           const d = await db();
           const ounce = await d.range<OunceQuote>("ounce", t - ANALYSIS_WINDOW_MS, t);
           const maz = await d.range<MazanehSample>("mazaneh", t - ANALYSIS_WINDOW_MS, t);
-          const value = liveAnalysis({ ounce, mazaneh: maz }, msg.account, t);
-          analysisCache = { at: t, key, value };
+          const reuse = calib !== null && t - calib.at < CALIBRATION_MAX_AGE_MS && t >= calib.at && Math.abs(ounce.length - calib.ounceRows) + Math.abs(maz.length - calib.mazRows) <= CALIBRATION_MAX_NEW_ROWS;
+          if (!reuse) {
+            const lagCfg = { ...DEFAULT_LAG_CONFIG, bootstrapIterations: 100 };
+            calib = { at: t, ounceRows: ounce.length, mazRows: maz.length, lag: estimateLag(buildOunceSeries(ounce).series, buildDaryaSeries(maz).series, t, lagCfg) };
+          }
+          const value = liveAnalysis({ ounce, mazaneh: maz }, msg.account, t, { lag: (calib as { lag: LagEstimate }).lag });
           return { ok: true, analysis: value };
         }
         case "EXEC_LOAD":
