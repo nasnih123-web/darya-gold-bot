@@ -36,7 +36,8 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ["eval / Function", /\beval\s*\(|new\s+Function\s*\(/],
   ["password handling", /password/i],
   ["DaryaGold API endpoint", /daryagold\.com\/(api|v\d|graphql)/i],
-  ["real (non-demo) market path", /\/market\/(?!demo\/mazaneh)[a-z]/i],
+  // 1.2: OKX's public market-data REST path (/api/v5/market/index-tickers) is a data API, not a trading page.
+  ["real (non-demo) market path", /(?<!\/api\/v5)\/market\/(?!demo\/mazaneh)[a-z]/i],
 ];
 
 const act = strip(readFileSync(ACTUATOR, "utf8"));
@@ -135,12 +136,12 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
     const withFetch = SRC.filter((f) => /\bfetch\s*\(/.test(strip(readFileSync(f, "utf8"))));
     expect(withFetch.map(rel)).toEqual(["src/extension/background/service-worker.ts"]);
     const urls = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/https:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
-    for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com|api\.goldprice\.dev\/v1\/prices\?symbol=XAU-USD-SPOT|api\.tiingo\.com\/tiingo\/fx\/top\?tickers=xauusd|goldprice\.dev\/(docs|methodology)|www\.tiingo\.com\/documentation|api\.navasan\.tech\/latest\/$)/);
+    for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com|api\.goldprice\.dev\/v1\/prices\?symbol=XAU-USD-SPOT|api\.tiingo\.com\/tiingo\/fx\/top\?tickers=xauusd|goldprice\.dev\/(docs|methodology)|www\.tiingo\.com\/documentation|api\.navasan\.tech\/latest\/$|www\.okx\.com\/api\/v5\/market\/index-(tickers\?instId=XAU-USD|components\?index=XAU-USD)|talasanj\.info(\/api\/v1\/stream)?|talasanj\.info\/توسعه-دهندگان)/);
   });
 
   it("1.1: WebSocket only to the documented market-data endpoints, never to DaryaGold", () => {
     const wss = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/wss?:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
-    for (const u of wss) expect(u).toMatch(/^wss:\/\/(api\.goldprice\.dev\/v1\/stream|api\.tiingo\.com\/fx|api\.wallex\.ir\/connection\/websocket)$/);
+    for (const u of wss) expect(u).toMatch(/^wss:\/\/(api\.goldprice\.dev\/v1\/stream|api\.tiingo\.com\/fx|api\.wallex\.ir\/connection\/websocket|ws\.okx\.com:8443\/ws\/v5\/public)$/);
     // Exactly one place constructs sockets: the service worker's injected factory.
     const users = SRC.filter((f) => /\bnew\s+WebSocket\b/.test(strip(readFileSync(f, "utf8")))).map(rel);
     expect(users).toEqual(["src/extension/background/service-worker.ts"]);
@@ -208,7 +209,7 @@ describe("manifest safety", () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.permissions).toEqual(["storage"]);
     // 1.1: + the two REST hosts used ONLY for one snapshot after a WebSocket (re)connection (never polling).
-    expect(manifest.host_permissions).toEqual(["https://api.gold-api.com/*", "https://api.goldprice.dev/*", "https://api.tiingo.com/*"]);
+    expect(manifest.host_permissions).toEqual(["https://api.gold-api.com/*", "https://api.goldprice.dev/*", "https://api.tiingo.com/*", "https://www.okx.com/*", "https://talasanj.info/*"]);
     expect(manifest.content_scripts).toHaveLength(1);
     expect(manifest.content_scripts[0]!.matches).toEqual(["https://daryagold.com/*"]);
     expect(manifest.content_scripts[0]!.all_frames).toBe(false);

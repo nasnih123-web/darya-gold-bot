@@ -1,0 +1,13 @@
+{
+  "env": "SANDBOX (Hark, US network) — not measured from Iran",
+  "talasanj_rest_nokey": {
+    "endpoint": "GET https://talasanj.info/api/v1/prices/ounce (no key: 30 req/day/IP, 10/min)",
+    "polls_utc_and_ounce": [["2026-12-23T21:01:41Z", 3624.10], ["2026-12-23T21:02:03Z", 3624.05], ["2026-12-23T21:02:25Z", 3624.04], ["2026-12-23T21:02:46Z", 3623.78], ["2026-12-23T21:03:08Z", 3623.96]],
+    "observation": "ounce changed on every ~21-22 s poll (consistent with the documented ~20 s refresh); response top-level updated_at stayed 2026-12-23T18:28:28Z (domestic market time) ⇒ the ounce has no timestamp of its own",
+    "usd_item": {"name_fa": "دلار تهران", "price_toman": 287700, "updated_at": "2026-12-23T17:35:04Z", "rate_type_in_docs": "not specified (home page labels it «دلار تهران (فردایی)»)"},
+    "stream": "GET /api/v1/stream (SSE) requires a free key — NOT measured (no key)"
+  },
+  "hyperliquid_xyz_GOLD_oracle_ws": {"duration_s": 60, "messages": 59, "oracle_changes": 13, "change_gap_p50_ms": 3155, "change_gap_max_ms": 12387, "timestamp_in_frame": false, "decision": "not implemented: no timestamp in activeAssetCtx frames; ~3 s cadence"},
+  "rest_spot_checks_2026-12-23T20:58Z": {"okx_index_XAU-USD": 3621.48, "gold-api.com": 3620.77, "okx_index_XAU-USDT": 3625.67, "OKX_XAUT-USDT_spot_last (tokenized)": 3608, "bitget_XAUUSDT_perp_mid": 3627.7, "gate_XAU_USDT_perp_index": 3627.96, "okx_USDT-USD": 0.99884},
+  "blocked_from_sandbox": {"bybit": "HTTP 403 CloudFront country block", "binance_futures": "HTTP 451 restricted location"}
+}

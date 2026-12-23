@@ -1,0 +1,68 @@
+{
+ "startedUtc": "2026-12-23T20:58:41.200Z",
+ "durMs": 100000,
+ "env": "SANDBOX (US network, clock NTP unknown)",
+ "res": {
+  "okx_index_XAU-USD": {
+   "opened": true,
+   "err": null,
+   "msgs": 599,
+   "events": 593,
+   "priceChanges": 328,
+   "changeGapMs_p50": 231,
+   "p90": 580,
+   "max": 1488,
+   "sourceTsGap_p50": 235,
+   "recvMinusSourceTs_p50": 30,
+   "p90lat": 72,
+   "first": 3621.04,
+   "last": 3621.39
+  },
+  "okx_swap_bbo-tbt": {
+   "opened": true,
+   "err": null,
+   "msgs": 1038,
+   "events": 1032,
+   "priceChanges": 21,
+   "changeGapMs_p50": 2300,
+   "p90": 15918,
+   "max": 34191,
+   "sourceTsGap_p50": 2300,
+   "recvMinusSourceTs_p50": -15,
+   "p90lat": -12,
+   "first": 3627.45,
+   "last": 3627.75
+  },
+  "bitget_XAUUSDT_ticker": {
+   "opened": true,
+   "err": null,
+   "msgs": 937,
+   "events": 933,
+   "priceChanges": 46,
+   "changeGapMs_p50": 625,
+   "p90": 6113,
+   "max": 23772,
+   "sourceTsGap_p50": 584,
+   "recvMinusSourceTs_p50": -17,
+   "p90lat": -5,
+   "first": 3626.4049999999997,
+   "last": 3626.995,
+   "lastIdx": 3624.3669277592826
+  },
+  "gate_XAU_USDT_book_ticker": {
+   "opened": true,
+   "err": null,
+   "msgs": 1640,
+   "events": 1639,
+   "priceChanges": 76,
+   "changeGapMs_p50": 106,
+   "p90": 2543,
+   "max": 24060,
+   "sourceTsGap_p50": 109,
+   "recvMinusSourceTs_p50": -27,
+   "p90lat": -21,
+   "first": 3628.395,
+   "last": 3629.2349999999997
+  }
+ }
+}
