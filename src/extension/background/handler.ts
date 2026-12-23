@@ -18,6 +18,9 @@ import type { FeedHub } from "./feeds";
 import { classifyFreshness as freshnessOf } from "../../core/market-data/ounce";
 
 const ANALYSIS_WINDOW_MS = 24 * 3600_000;
+/** 1.2: newest rows only (a 1 s source fills 24 h with 86 400 rows; bootstrap cost must stay bounded). */
+export const ANALYSIS_MAX_OUNCE_ROWS = 20_000;
+export const ANALYSIS_MAX_SITE_ROWS = 20_000;
 /**
  * 1.1: the DECISION is never cached (1.0 cached the whole analysis for 60 s). Only the lag CALIBRATION
  * (bootstrap, expensive) is reused, for at most this long and only while no new XAU/mazaneh row arrived
@@ -115,11 +118,11 @@ export function createHandler(deps: HandlerDeps) {
         case "GET_ANALYSIS": {
           const t = now();
           const d = await db();
-          const allOunce = await d.range<OunceQuote>("ounce", t - ANALYSIS_WINDOW_MS, t);
+          const allOunce = await d.rangeLatest<OunceQuote>("ounce", t - ANALYSIS_WINDOW_MS, t, ANALYSIS_MAX_OUNCE_ROWS);
           // One source at a time: the analysis uses only rows of the newest row's source (never a mix).
           const src = allOunce.length ? (allOunce[allOunce.length - 1] as OunceQuote).sourceId : null;
           const ounce = src === null ? allOunce : allOunce.filter((q) => q.sourceId === src);
-          const maz = await d.range<MazanehSample>("mazaneh", t - ANALYSIS_WINDOW_MS, t);
+          const maz = await d.rangeLatest<MazanehSample>("mazaneh", t - ANALYSIS_WINDOW_MS, t, ANALYSIS_MAX_SITE_ROWS);
           const reuse = calib !== null && t - calib.at < CALIBRATION_MAX_AGE_MS && t >= calib.at && Math.abs(ounce.length - calib.ounceRows) + Math.abs(maz.length - calib.mazRows) <= CALIBRATION_MAX_NEW_ROWS;
           if (!reuse) {
             const lagCfg = { ...DEFAULT_LAG_CONFIG, bootstrapIterations: 100 };

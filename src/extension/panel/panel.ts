@@ -578,6 +578,20 @@ export class Panel {
       const notes = el(d, "ul", "reasons");
       for (const r of [...an.decision.rejectionsFa.map((x) => `رد: ${x}`), ...an.lag.reasonsFa, ...(an.fair?.fxMissing ? ["نرخ ارز ورودی مدل نیست (گزارش‌شده)."] : []), ...an.qualityWarningsFa].slice(0, 8)) notes.append(el(d, "li", "", r));
       b.append(notes);
+      // 1.2: delay decomposition with intervals and the resolution floor (never presented as exact).
+      const D = (an as { delays?: LiveAnalysis["delays"] }).delays;
+      const sec = (ms: number | null | undefined, dg = 1) => (ms === null || ms === undefined ? "نامشخص" : `${fa(ms / 1000, dg)} ث`);
+      const ci = (c: readonly [number, number] | null | undefined) => (c ? ` (بازهٔ ۹۰٪: ${sec(c[0])} تا ${sec(c[1])})` : " (بازه: دادهٔ ناکافی)");
+      const dl = el(d, "ul", "reasons");
+      if (D) for (const line of [
+        `تأخیر واکنش مشاهده‌شده (نیم‌واکنش): ${sec(D.observedReactionDelay.halfReactionMs)}${ci(D.observedReactionDelay.halfReactionCiMs)}`,
+        `اولین واکنش هم‌جهت پس از انتشار اونس (میانه): ${sec(D.observedReactionDelay.firstReaction.medianMs)}${ci(D.observedReactionDelay.firstReaction.ciMs)} · ${fa(D.observedReactionDelay.firstReaction.n)} رویداد`,
+        `تأخیر منبع اونس (دریافت − انتشار): ${sec(D.feedDelay.medianMs, 2)}${ci(D.feedDelay.ciMs)}`,
+        `تأخیر قابل‌استفاده پس از دریافت: ${sec(D.actionableDelay.estimateMs)}${ci(D.actionableDelay.ciMs)}`,
+        `کف وضوح: اونس ${sec(D.xauResolutionFloorMs, 2)} · مشاهدهٔ صفحه ${sec(D.siteObservationFloorMs, 2)} — تأخیر کوتاه‌تر از ${sec(D.combinedFloorMs, 2)} قابل‌تشخیص نیست.`,
+        D.exactnessFa,
+      ]) dl.append(el(d, "li", "", line));
+      if (D) b.append(el(d, "h4", "", "تجزیهٔ تأخیر (برآورد با عدم‌قطعیت)"), dl);
       b.append(el(d, "div", "src", `وضوح اونس: انتشار هر ${fa(an.lag.publicationCadenceSec, 0)} ث، انحراف معیار کوانتیزه ${fa(an.lag.quantizationSdSec, 1)} ث، تأخیر رسیدن ${fa(an.lag.deliveryDelaySec, 1)} ث · ردیف‌ها: اونس ${fa(an.ounceRows)}، مظنه ${fa(an.mazanehRows)}`));
     }
 

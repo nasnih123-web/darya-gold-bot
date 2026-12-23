@@ -224,6 +224,23 @@ export class HistoryDb {
     return (await req(tx.objectStore(store).index("ts").getAll(IDBKeyRange.bound(fromT, toT), limit))) as T[];
   }
 
+  /** 1.2: the NEWEST `limit` rows whose time index lies in [fromT, toT], returned oldest first. */
+  async rangeLatest<T>(store: StoreName, fromT: number, toT: number, limit: number): Promise<T[]> {
+    const tx = this.db.transaction(store, "readonly");
+    const cur = tx.objectStore(store).index("ts").openCursor(IDBKeyRange.bound(fromT, toT), "prev");
+    const out: T[] = [];
+    await new Promise<void>((resolve, reject) => {
+      cur.onsuccess = () => {
+        const c = cur.result;
+        if (!c || out.length >= limit) return resolve();
+        out.push(c.value as T);
+        c.continue();
+      };
+      cur.onerror = () => reject(cur.error ?? new Error("cursor failed"));
+    });
+    return out.reverse();
+  }
+
   async all<T>(store: StoreName): Promise<T[]> {
     const tx = this.db.transaction(store, "readonly");
     return (await req(tx.objectStore(store).getAll())) as T[];

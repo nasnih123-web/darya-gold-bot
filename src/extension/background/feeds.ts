@@ -145,9 +145,23 @@ export class FeedHub {
     if (!this.fxCfg.wallexUsdtEnabled) this.wallex.stop();
   }
 
+  /** Publication time of the last RECORDED event per source (1.2 recording thinning). */
+  private lastRecorded = new Map<string, number>();
+  /**
+   * 1.2: a sub-second source (OKX index ≈ 0.23 s) is recorded at most once per `RECORD_MIN_INTERVAL_MS` of
+   * provider time (the newest event of each interval wins). This bounds storage/analysis cost and sets the
+   * analysis's resolution floor to ≈ 1 s, which the lag report states; the live display is not thinned.
+   */
+  static readonly RECORD_MIN_INTERVAL_MS = 1000;
+
   private async onXau(e: PriceEvent): Promise<void> {
     const st = this.manager.status();
     if (st.selected !== e.sourceId || e.flags.includes("SNAPSHOT")) return;
+    if (e.publishedAtUtcMs !== null) {
+      const prev = this.lastRecorded.get(e.sourceId);
+      if (prev !== undefined && e.publishedAtUtcMs - prev < FeedHub.RECORD_MIN_INTERVAL_MS && e.publishedAtUtcMs >= prev) return;
+      this.lastRecorded.set(e.sourceId, e.publishedAtUtcMs);
+    }
     try {
       await this.deps.record({
         sourceId: e.sourceId,

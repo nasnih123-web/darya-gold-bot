@@ -9,6 +9,9 @@ import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align
 import { walkForward } from "../../core/simulation/sim";
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
 import { tradesBundle, tradesCsv, type TradeRecord } from "../../core/execution/trade-record";
+import { estimateLag, DEFAULT_LAG_CONFIG } from "../../core/latency/lag";
+import { decomposeDelays } from "../../core/latency/delays";
+import { toCsv, isoUtc } from "../../core/export/export";
 import { renderLiveOunce, renderSources } from "./sources";
 import type { Request, Response } from "../messages";
 
@@ -41,6 +44,24 @@ async function prepareExport(): Promise<void> {
     const trades = (await db.all<TradeRecord>("trades")).sort((a, b) => a.createdAtUtcMs - b.createdAtUtcMs);
     link(out, `JSON معاملات دمو (${trades.length})`, JSON.stringify(tradesBundle(trades, Date.now()), null, 1), `darya-trades-${stamp}.json`, "application/json");
     link(out, `CSV معاملات دمو (${trades.length})`, tradesCsv(trades), `darya-trades-${stamp}.csv`, "text/csv");
+    // 1.2: lag dataset — per ounce event, the first same-direction mazaneh reaction (REAL logged rows),
+    // plus the delay decomposition with intervals (single source: the newest row's source).
+    const src = oun.length ? (oun[oun.length - 1] as OunceQuote).sourceId : null;
+    const xs = buildOunceSeries(src === null ? oun : oun.filter((q) => q.sourceId === src)).series.slice(-20_000);
+    const ds = buildDaryaSeries(maz).series.slice(-20_000);
+    const lag = estimateLag(xs, ds, Date.now(), { ...DEFAULT_LAG_CONFIG, bootstrapIterations: 100 });
+    const dec = decomposeDelays(xs, ds, lag);
+    link(out, `JSON تأخیرها (${dec.pairs.length} رویداد)`, JSON.stringify({ provenance: "REAL_LOGGED", xauSource: src, decomposition: dec.decomposition, lagConfidence: lag.confidence, lagFlags: lag.flags, pairs: dec.pairs }, null, 1), `darya-lag-${stamp}.json`, "application/json");
+    link(
+      out,
+      `CSV رویدادهای تأخیر (${dec.pairs.length})`,
+      toCsv(
+        ["provenance", "xau_source", "xau_publish_utc", "xau_receive_utc", "xau_dx_usd", "site_observed_utc", "site_delta", "observed_reaction_ms", "actionable_ms"],
+        dec.pairs.map((p) => ["REAL_LOGGED", src, isoUtc(p.xauPublishUtcMs), isoUtc(p.xauReceiveUtcMs), p.dx, isoUtc(p.siteObservedUtcMs), p.siteDelta, p.observedReactionMs, p.actionableMs]),
+      ),
+      `darya-lag-events-${stamp}.csv`,
+      "text/csv",
+    );
     status.textContent = "پیوندها آماده‌اند؛ برای ذخیره روی هرکدام کلیک کنید.";
   } finally {
     db.close();

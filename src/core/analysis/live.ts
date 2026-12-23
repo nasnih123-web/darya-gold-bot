@@ -5,6 +5,7 @@
 import { buildDaryaSeries, buildOunceSeries, qualityReport, type SeriesPoint } from "../market-data/align";
 import type { MazanehSample, OunceQuote, Freshness } from "../market-data/types";
 import { classifyFreshness } from "../market-data/ounce";
+import { decomposeDelays, type DelayDecomposition } from "../latency/delays";
 import { DEFAULT_LAG_CONFIG, estimateLag, type LagConfidence, type LagConfig, type LagEstimate, type LagFlag } from "../latency/lag";
 import { SIGNAL_MODEL_VERSION, type SignalInputRefs } from "../strategy/signal-tracker";
 import { fairValueReport, PRIOR_PARAMS, type FairValueParams } from "../fair-value/model";
@@ -41,6 +42,8 @@ export interface LiveAnalysis {
     readonly oosPassed: boolean;
     readonly calibratedAtUtcMs: number;
   };
+  /** 1.2: FeedDelay / ObservedReactionDelay / ActionableDelay with intervals and resolution floors. */
+  readonly delays: DelayDecomposition;
   readonly fair: {
     readonly variant: string;
     readonly fxMissing: boolean;
@@ -170,8 +173,10 @@ export function liveAnalysis(
     };
   }
   const s = (ms: number | null) => (ms === null ? null : Math.round(ms / 100) / 10);
+  const delays = decomposeDelays(o.series, d.series, lag).decomposition;
   return {
     computedAtUtcMs: nowUtcMs,
+    delays,
     dataSource: "REAL_LOGGED",
     ounceRows: rows.ounce.length,
     mazanehRows: rows.mazaneh.length,
