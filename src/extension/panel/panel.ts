@@ -201,7 +201,8 @@ export class Panel {
   private body: HTMLElement | null = null;
   private lastView: PanelView | null = null;
   private pending = false;
-  private focusHooked = false;
+  /** Unsaved user edits of panel fields (by data-k), kept across periodic renders until saved. */
+  private readonly dirty = new Map<string, string | boolean>();
 
   constructor(
     private readonly doc: Document,
@@ -224,6 +225,22 @@ export class Panel {
       const body = el(this.doc, "div", "p");
       body.dir = "rtl";
       body.lang = "fa";
+      const remember = (e: Event) => {
+        const t = e.target as HTMLInputElement | HTMLSelectElement | null;
+        const k = t?.getAttribute?.("data-k");
+        if (!t || !k) return;
+        this.dirty.set(k, t instanceof (this.doc.defaultView ?? globalThis).HTMLInputElement && t.type === "checkbox" ? t.checked : t.value);
+      };
+      body.addEventListener("input", remember, true);
+      body.addEventListener("change", remember, true);
+      // A deferred render (user was typing) is drawn once focus leaves the field for something outside the panel body.
+      body.addEventListener("focusout", (e) => {
+        const next = (e as FocusEvent).relatedTarget as Node | null;
+        if (next && body.contains(next)) return;
+        setTimeout(() => {
+          if (this.pending && this.lastView) this.render(this.lastView);
+        }, 0);
+      });
       root.appendChild(body);
       this.host = host;
       this.root = root;
@@ -247,9 +264,8 @@ export class Panel {
   }
 
   /**
-   * Bot controls and position (spec §15-د). The arm and close buttons are wired to the engine,
-   * whose only production actuator is the NoopActuator: they are labelled «اجرای دمو هنوز فعال
-   * نشده (فاز ۷)» and can never click anything on the site.
+   * Bot controls and position (spec §15-د). Arm and close requests go to the engine; only the
+   * DomPageActuator can act on the site, after re-checking every gate before its single click.
    */
   private controlSection(P: PositionPanelView): HTMLElement {
     const d = this.doc;
@@ -291,11 +307,13 @@ export class Panel {
       ack.type = "text";
       ack.setAttribute("placeholder", "برای فعال‌سازی «دمو» را تایپ کنید");
       ack.setAttribute("aria-label", "تأیید فعال‌سازی دمو");
+      ack.setAttribute("data-k", "ack");
       const x = el(d, "button", "danger", P.actuatorEnabled ? "فعال‌سازی صریح اجرای خودکار در دمو (فقط دمو)" : `فعال‌سازی صریح اجرای خودکار در دمو — آماده نیست`);
       x.type = "button";
       if (!P.canArm) x.disabled = true;
       x.addEventListener("click", (e) => {
         e.stopPropagation();
+        this.dirty.delete("ack");
         this.actions.onArm(ack.value);
       });
       arm.append(ack, x);
@@ -374,6 +392,7 @@ export class Panel {
       inp.type = f.type ?? "text";
       inp.setAttribute("value", f.value);
       inp.setAttribute("inputmode", f.type === "text" ? "text" : "decimal");
+      inp.setAttribute("data-k", `set.${f.key}`);
       row.append(inp);
       inputs.set(f.key, inp);
       box.append(row);
@@ -381,6 +400,7 @@ export class Panel {
     const mrow = el(d, "label", "row");
     const mc = el(d, "input");
     mc.type = "checkbox";
+    mc.setAttribute("data-k", "set.marginConfirm");
     if (st.marginIsPerUnitConfirmed) mc.setAttribute("checked", "");
     mrow.append(mc, el(d, "small", "", " تأیید می‌کنم «وجه تضمین» صفحه مبلغ لازم برای «حجم ۱» است (خودم روی صفحهٔ واقعی بررسی کرده‌ام)."));
     box.append(mrow);
@@ -388,6 +408,7 @@ export class Panel {
     const pc = el(d, "input");
     pc.type = "checkbox";
     pc.className = "owner-permission";
+    pc.setAttribute("data-k", "set.ownerPermission");
     if (st.ownerPermissionDeclared) pc.setAttribute("checked", "");
     prow.append(pc, el(d, "small", "", " اعلام مالک (USER_DECLARED): اجازهٔ کتبی پشتیبانی دریاگلد برای اتوماسیون در حساب دمو را دارم. این اعلام شخص من است؛ سند آن توسط سازندگان افزونه دیده نشده است. بدون این تیک هیچ کلیکی انجام نمی‌شود."));
     box.append(prow);
@@ -395,6 +416,7 @@ export class Panel {
       const row = el(d, "label", "row");
       row.append(el(d, "small", "", label));
       const x = el(d, "select", cls);
+      x.setAttribute("data-k", `set.${cls}`);
       for (const [v, t] of opts) {
         const o = el(d, "option", "", t);
         o.setAttribute("value", v);
@@ -432,6 +454,7 @@ export class Panel {
         pageTpSlMode: tm.value === "PRICE_LEVELS" ? "PRICE_LEVELS" : "OFF",
         profiles: { ...st.profiles, [p.id]: { ...p, takeProfitToman: tp ?? Number.NaN, stopLossToman: sl ?? Number.NaN } },
       };
+      for (const k of Array.from(this.dirty.keys())) if (k.startsWith("set.")) this.dirty.delete(k);
       this.actions.onSettings(patch);
     });
     box.append(save, el(d, "p", "hint", "مقادیر پیش‌فرض فقط برای آزمایش‌اند و بهینه یا سودآور نیستند. تغییر حد سود/ضرر تأیید آگاهانهٔ قبلی را باطل می‌کند."));
@@ -446,19 +469,9 @@ export class Panel {
     // While the user is typing in a panel field (settings, «دمو» acknowledgement), do not rebuild:
     // the periodic render would wipe what they typed. The pending view is drawn on focus-out.
     const ae = this.root?.activeElement ?? null;
-    if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && b.contains(ae)) {
+    const typing = !!ae && b.contains(ae) && (ae.tagName === "TEXTAREA" || (ae.tagName === "INPUT" && !["checkbox", "radio", "button", "submit"].includes((ae as HTMLInputElement).type)));
+    if (typing) {
       this.pending = true;
-      if (!this.focusHooked) {
-        this.focusHooked = true;
-        b.addEventListener("focusout", () => {
-          setTimeout(() => {
-            if (this.pending && this.lastView) {
-              this.pending = false;
-              this.render(this.lastView);
-            }
-          }, 0);
-        });
-      }
       return;
     }
     this.pending = false;
@@ -468,6 +481,22 @@ export class Panel {
     b.replaceChildren();
     queueMicrotask(() => {
       for (const sm of Array.from(b.querySelectorAll("details > summary"))) if (openKeys.has(key(sm.textContent))) sm.parentElement?.setAttribute("open", "");
+      // Re-apply what the user changed but has not saved yet (checkboxes, selects, fields).
+      for (const f of Array.from(b.querySelectorAll("[data-k]"))) {
+        const k = f.getAttribute("data-k") ?? "";
+        if (!this.dirty.has(k)) continue;
+        const v = this.dirty.get(k);
+        // Fresh elements: their attributes are their current state (no property writes, see safety.test.ts).
+        if (f.tagName === "INPUT" && f.getAttribute("type") === "checkbox") {
+          if (v === true) f.setAttribute("checked", "");
+          else f.removeAttribute("checked");
+        } else if (f.tagName === "SELECT" && typeof v === "string") {
+          for (const o of Array.from(f.querySelectorAll("option"))) {
+            if (o.getAttribute("value") === v) o.setAttribute("selected", "");
+            else o.removeAttribute("selected");
+          }
+        } else if (typeof v === "string") f.setAttribute("value", v);
+      }
     });
 
     const head = el(d, "div", "head");

@@ -54,6 +54,12 @@ export interface AppDeps {
   readonly priceSilenceLimitMs?: number;
   /** Execution document storage; defaults to the service worker's IndexedDB via messages. */
   readonly execRepo?: ExecRepo;
+  /**
+   * TEST-ONLY signal source, injected solely by the E2E build entry (e2e/entry/content-e2e.ts) that
+   * runs against the LOCAL FIXTURE page. The production entry (main.ts) never passes it (safety
+   * test), so production signals come only from the real-data analysis.
+   */
+  readonly testSignalSource?: () => EntrySignal | null;
 }
 
 interface PersistedBot {
@@ -471,6 +477,7 @@ export class ContentApp {
 
   /** Current strategy signal from the REAL-data analysis (null when none). */
   currentSignal(): EntrySignal | null {
+    if (this.deps.testSignalSource) return this.deps.testSignalSource();
     const a = this.analysis;
     if (!a || !a.decision.direction || a.decision.expectedNetLines === null || a.decision.expiresAtUtcMs === null) return null;
     return { id: `${a.computedAtUtcMs}-${a.decision.direction}`, direction: a.decision.direction, expectedNetLines: a.decision.expectedNetLines, expiresAtUtcMs: a.decision.expiresAtUtcMs, reason: `lag ${a.lag.lagSec ?? "?"}s, residual ${a.fair?.residualLines ?? "?"} lines` };
@@ -566,6 +573,7 @@ export class ContentApp {
       const r = fingerprintTradeClose(this.deps.doc, target, this.sched.now());
       if (!r.ok) {
         this.log("warn", "CALIBRATE_REJECT", `انتخاب دکمهٔ بستن معامله رد شد: ${TRADE_CLOSE_STATUS_FA[r.status]}`);
+        this.renderNow();
         return;
       }
       this.tradeClose = r.cal;
@@ -582,6 +590,7 @@ export class ContentApp {
       const r = fingerprintControl(cf, target, this.sched.now());
       if (!r.ok) {
         this.log("warn", "CALIBRATE_REJECT", `انتخاب ${cf} رد شد: ${CONTROL_STATUS_FA[r.status]}`);
+        this.renderNow();
         return;
       }
       this.controls = { ...this.controls, [cf]: r.fp };
@@ -599,12 +608,14 @@ export class ContentApp {
       const v = verifyDemo(this.deps.doc, this.deps.win.location.href, selector);
       if (!v.verified) {
         this.log("warn", "CALIBRATE_REJECT", `عنصر انتخاب‌شده نشانهٔ دمو معتبر نیست (${v.reason}).`);
+        this.renderNow();
         return;
       }
     } else {
       const r = readField(this.deps.doc, selector);
       if (r.status !== "OK" && r.status !== "DASH") {
         this.log("warn", "CALIBRATE_REJECT", `انتخاب رد شد: ${FIELD_STATUS_FA[r.status]} (${selector})`);
+        this.renderNow();
         return;
       }
     }
