@@ -69,7 +69,7 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
         // url-guard rejects credentials in URLs; it reads u.password but never handles user passwords.
         if (name === "password handling" && f.endsWith("url-guard.ts")) return /password/i.test(code.replace(/u\.password\s*!==\s*""/g, ""));
         // 1.1: WebSocket is allowed ONLY for external market-data providers (never DaryaGold), see below.
-        if (name === "WebSocket" && (rel(f).startsWith("src/core/market-data/providers/") || rel(f) === "src/extension/background/service-worker.ts")) return false;
+        if (name === "WebSocket" && (rel(f).startsWith("src/core/market-data/providers/") || rel(f).startsWith("src/core/market-data/fx/") || rel(f) === "src/extension/background/service-worker.ts" || rel(f) === "src/extension/background/feeds.ts")) return false;
         return re.test(code);
       });
       expect(hits).toEqual([]);
@@ -135,14 +135,14 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
     const withFetch = SRC.filter((f) => /\bfetch\s*\(/.test(strip(readFileSync(f, "utf8"))));
     expect(withFetch.map(rel)).toEqual(["src/extension/background/service-worker.ts"]);
     const urls = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/https:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
-    for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com|api\.goldprice\.dev\/v1\/prices\?symbol=XAU-USD-SPOT|api\.tiingo\.com\/tiingo\/fx\/top\?tickers=xauusd|goldprice\.dev\/(docs|methodology)|www\.tiingo\.com\/documentation)/);
+    for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com|api\.goldprice\.dev\/v1\/prices\?symbol=XAU-USD-SPOT|api\.tiingo\.com\/tiingo\/fx\/top\?tickers=xauusd|goldprice\.dev\/(docs|methodology)|www\.tiingo\.com\/documentation|api\.navasan\.tech\/latest\/$)/);
   });
 
   it("1.1: WebSocket only to the documented market-data endpoints, never to DaryaGold", () => {
     const wss = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/wss?:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
-    for (const u of wss) expect(u).toMatch(/^wss:\/\/(api\.goldprice\.dev\/v1\/stream|api\.tiingo\.com\/fx)$/);
+    for (const u of wss) expect(u).toMatch(/^wss:\/\/(api\.goldprice\.dev\/v1\/stream|api\.tiingo\.com\/fx|api\.wallex\.ir\/connection\/websocket)$/);
     const users = SRC.filter((f) => /\bWebSocket\b/.test(strip(readFileSync(f, "utf8")))).map(rel);
-    for (const f of users) expect(f.startsWith("src/core/market-data/providers/") || f === "src/extension/background/service-worker.ts").toBe(true);
+    for (const f of users) expect(f.startsWith("src/core/market-data/providers/") || f.startsWith("src/core/market-data/fx/") || f === "src/extension/background/service-worker.ts" || f === "src/extension/background/feeds.ts").toBe(true);
   });
 
   it("built bundle (if present): exactly one click call site in content.js, none in background/popup; no execCommand", () => {

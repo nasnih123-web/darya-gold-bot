@@ -1,10 +1,19 @@
 /**
- * Signal construction and validation (spec §6, §8). Pure. A signal is a RECOMMENDATION for the
- * dry-run simulator in this phase; nothing here touches the page.
+ * Signal construction and validation (1.0 spec §6, §8; 1.1 remediation spec §7). Pure. Nothing here
+ * touches the page.
  *
- *   ExpectedGross = expected remaining (capturable) correction, lines
- *   ExpectedNet   = ExpectedGross − RoundTripCost − UncertaintyPenalty
- *   EntryAllowed  = every §8 condition holds AND ExpectedNet > SafetyMargin
+ *   ExpectedGross      = ExpectedCapturableCorrection = |Residual × CaptureCoefficient|      (lines)
+ *   TotalCosts         = Spread(round trip) + Commission + Slippage + OtherCosts               (lines)
+ *   UncertaintyPenalty = ModelError + TimingError + SourceError                               (lines)
+ *       ModelError  = k × out-of-sample prediction RMSE (× FX alignment factor upstream)
+ *       TimingError = ExpectedGross × min(1, ExecutionLatency / RemainingOpportunityWindow)
+ *                     (the share of the correction that may happen before the entry completes)
+ *       SourceError = measured XAU source disagreement in lines (β × |Δprice between sources|);
+ *                     unmeasured ⇒ 0 in the arithmetic BUT the signal is not autoTradeEligible
+ *   ExpectedNet        = ExpectedGross − TotalCosts − UncertaintyPenalty
+ *   EntryAllowed       = every condition holds AND ExpectedNet > RequiredSafetyMargin
+ * Commission / slippage / other default to 0 because no value has been confirmed on the real page; the
+ * 12-line round trip stays the only cost until then (115k vs 391k conflict documented in costs.ts).
  *
  * The model score is defined statistically: `modelScore` = Wilson 95 % LOWER bound of the
  * out-of-sample direction hit rate of the lag/β model (probability that the Darya move has the
@@ -105,6 +114,27 @@ export interface SignalInputs {
   readonly positionFlat: boolean;
   /** Measured page/network execution latency (ms) when known; the configured value is the floor. */
   readonly measuredExecutionLatencyMs?: number | null;
+  readonly commissionLines?: number | null;
+  readonly slippageLines?: number | null;
+  readonly otherCostLines?: number | null;
+  /** Measured source disagreement in lines; null/absent ⇒ unmeasured (never auto-trade eligible). */
+  readonly sourceErrorLines?: number | null;
+}
+
+export interface CostBreakdown {
+  readonly expectedGrossLines: number;
+  readonly spreadRoundTripLines: number;
+  readonly commissionLines: number;
+  readonly slippageLines: number;
+  readonly otherCostLines: number;
+  readonly totalCostLines: number;
+  readonly modelErrorLines: number | null;
+  readonly timingErrorLines: number;
+  readonly sourceErrorLines: number;
+  readonly sourceErrorMeasured: boolean;
+  readonly uncertaintyPenaltyLines: number | null;
+  readonly expectedNetLines: number | null;
+  readonly requiredSafetyMarginLines: number;
 }
 
 export interface Signal {
@@ -124,6 +154,8 @@ export interface Signal {
   readonly roundTripCostLines: number;
   readonly safetyMarginLines: number;
   readonly uncertaintyPenaltyLines: number;
+  readonly breakdown: CostBreakdown;
+  readonly explanationFa: string;
   readonly expectedNetLines: number;
   readonly modelScore: number;
   readonly modelScoreDefinition: string;
@@ -131,8 +163,8 @@ export interface Signal {
   /** Prior-only parameters (β 20 lines/$ or capture 50 %) — never calibrated on real data. */
   readonly priorOnly: boolean;
   /**
-   * May this signal be handed to the demo executor at all? false whenever FX is missing or any model
-   * parameter is still a prior. The gate (G9) refuses a signal without this flag.
+   * May this signal be handed to the demo executor at all? false whenever FX is missing, any model
+   * parameter is still a prior, or the source error is unmeasured. The gate (G9) refuses it otherwise.
    */
   readonly autoTradeEligible: boolean;
   readonly mode: "DRY_RUN_ONLY";
@@ -147,6 +179,9 @@ export interface SignalDecision {
   readonly executionLatencyMs: number;
   /** RemainingOpportunityWindow = end of the expected reaction interval − now (ms); null without a lag model. */
   readonly remainingOpportunityWindowMs: number | null;
+  readonly breakdown: CostBreakdown;
+  /** Persian explanation of the entry or of every rejection. */
+  readonly explanationFa: string;
 }
 
 /** Wilson score lower bound (95 %). */
@@ -193,15 +228,41 @@ export function evaluateSignal(i: SignalInputs, cfg: SignalConfig = DEFAULT_SIGN
     expires = Math.min(windowEnd - execLatency, i.nowUtcMs + cfg.maxValidityMs);
   }
   const gross = Math.abs(f.expectedRemainingLines);
-  const penalty = unc === null ? null : cfg.uncertaintyK * unc;
+  const nz = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const commission = nz(i.commissionLines);
+  const slippage = nz(i.slippageLines);
+  const other = nz(i.otherCostLines);
+  const totalCosts = i.roundTripCostLines + commission + slippage + other;
+  const modelError = unc === null ? null : cfg.uncertaintyK * unc;
+  const timingError = remaining === null ? gross : remaining <= 0 ? gross : gross * Math.min(1, execLatency / remaining);
+  const sourceMeasured = typeof i.sourceErrorLines === "number" && Number.isFinite(i.sourceErrorLines);
+  const sourceError = sourceMeasured ? Math.abs(i.sourceErrorLines as number) : 0;
+  const penalty = modelError === null ? null : modelError + timingError + sourceError;
   if (penalty !== null && gross > 0 && penalty / gross > cfg.maxUncertaintyRatio) r.push("HIGH_UNCERTAINTY");
-  const net = penalty === null ? null : gross - i.roundTripCostLines - penalty;
+  const net = penalty === null ? null : gross - totalCosts - penalty;
+  const r1 = (x: number | null) => (x === null ? "نامشخص" : (Math.round(x * 10) / 10).toString());
+  const breakdown: CostBreakdown = {
+    expectedGrossLines: gross,
+    spreadRoundTripLines: i.roundTripCostLines,
+    commissionLines: commission,
+    slippageLines: slippage,
+    otherCostLines: other,
+    totalCostLines: totalCosts,
+    modelErrorLines: modelError,
+    timingErrorLines: timingError,
+    sourceErrorLines: sourceError,
+    sourceErrorMeasured: sourceMeasured,
+    uncertaintyPenaltyLines: penalty,
+    expectedNetLines: net,
+    requiredSafetyMarginLines: i.safetyMarginLines,
+  };
+  const arithmeticFa = `سود ناخالص قابل‌گرفتن ${r1(gross)} − هزینهٔ کل ${r1(totalCosts)} − جریمهٔ عدم‌قطعیت ${r1(penalty)} (مدل ${r1(modelError)}، زمان ${r1(timingError)}، منبع ${sourceMeasured ? r1(sourceError) : "اندازه‌گیری نشده"}) = ${r1(net)} خط؛ حاشیهٔ اطمینان لازم ${r1(i.safetyMarginLines)} خط`;
   if (net === null || net <= i.safetyMarginLines) r.push("NET_BELOW_MARGIN");
   if (!i.accountValid) r.push("ACCOUNT_INVALID");
   if (!i.positionFlat) r.push("POSITION_NOT_FLAT");
 
   if (r.length > 0 || net === null || penalty === null || score === null || i.lag.lagMs === null || i.lag.intervalMs === null) {
-    return { signal: null, rejections: r, expectedNetLines: net, executionLatencyMs: execLatency, remainingOpportunityWindowMs: remaining };
+    return { signal: null, rejections: r, expectedNetLines: net, executionLatencyMs: execLatency, remainingOpportunityWindowMs: remaining, breakdown, explanationFa: `ورود رد شد: ${r.map((x) => REJECTION_FA[x]).join("؛ ")}. ${arithmeticFa}` };
   }
   return {
     signal: {
@@ -221,18 +282,22 @@ export function evaluateSignal(i: SignalInputs, cfg: SignalConfig = DEFAULT_SIGN
       roundTripCostLines: i.roundTripCostLines,
       safetyMarginLines: i.safetyMarginLines,
       uncertaintyPenaltyLines: penalty,
+      breakdown,
+      explanationFa: `ورود مجاز (فقط پیشنهاد؛ اجرای خودکار ${!f.fxMissing && !f.priorOnly && sourceMeasured ? "واجد شرایط" : "مجاز نیست"}): ${arithmeticFa}`,
       expectedNetLines: net,
       modelScore: score,
       modelScoreDefinition: "کران پایین ویلسون ۹۵٪ نرخ درستی جهت پیش‌بینی در دادهٔ خارج از نمونه",
       fxMissing: f.fxMissing,
       priorOnly: f.priorOnly,
-      autoTradeEligible: !f.fxMissing && !f.priorOnly,
+      autoTradeEligible: !f.fxMissing && !f.priorOnly && sourceMeasured,
       mode: "DRY_RUN_ONLY",
     },
     rejections: [],
     expectedNetLines: net,
     executionLatencyMs: execLatency,
     remainingOpportunityWindowMs: remaining,
+    breakdown,
+    explanationFa: `ورود مجاز: ${arithmeticFa}`,
   };
 }
 

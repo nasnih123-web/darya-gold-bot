@@ -57,12 +57,17 @@ function inputs(over: Partial<SignalInputs> = {}): SignalInputs {
 describe("evaluateSignal", () => {
   it("issues a DRY_RUN_ONLY signal with every §8 field when all conditions hold (FX-backed, calibrated ⇒ eligible)", () => {
     const fxFair = { ...inputs().fair, fxMissing: false, priorOnly: false, variant: "RATIO_WITH_FX" as const };
-    const d = evaluateSignal(inputs({ fair: fxFair }));
+    const d = evaluateSignal(inputs({ fair: fxFair, sourceErrorLines: 0.5 }));
     expect(d.signal?.autoTradeEligible).toBe(true);
     expect(d.rejections).toEqual([]);
     const s = d.signal!;
     expect(s.direction).toBe("BUY");
-    expect(s.expectedNetLines).toBe(50 - 12 - 3);
+    // §7: Net = Gross − TotalCosts − (ModelError + TimingError + SourceError)
+    const timing = 50 * Math.min(1, d.executionLatencyMs / d.remainingOpportunityWindowMs!);
+    expect(s.breakdown.timingErrorLines).toBeCloseTo(timing, 9);
+    expect(s.expectedNetLines).toBeCloseTo(50 - 12 - (3 + timing + 0.5), 9);
+    expect(s.explanationFa).toMatch(/سود ناخالص قابل‌گرفتن 50/);
+    expect(evaluateSignal(inputs({ fair: fxFair })).signal?.autoTradeEligible).toBe(false); // source error unmeasured
     expect(s.modelScore).toBeCloseTo(wilsonLower(90, 120)!, 10);
     expect(s.expiresAtUtcMs).toBeGreaterThan(s.createdAtUtcMs);
     expect(s.mode).toBe("DRY_RUN_ONLY");
@@ -88,6 +93,17 @@ describe("evaluateSignal", () => {
     const d = evaluateSignal(inputs(over));
     expect(d.signal).toBeNull();
     expect(d.rejections).toContain(reason);
+  });
+  it("§7 numeric: commission/slippage/other add to TotalCosts; rejection explains in Persian", () => {
+    const fxFair = { ...inputs().fair, fxMissing: false, priorOnly: false, variant: "RATIO_WITH_FX" as const };
+    const base = evaluateSignal(inputs({ fair: fxFair, sourceErrorLines: 0 }));
+    const withCosts = evaluateSignal(inputs({ fair: fxFair, sourceErrorLines: 0, commissionLines: 2, slippageLines: 1.5, otherCostLines: 0.5 }));
+    expect(withCosts.breakdown.totalCostLines).toBe(12 + 4);
+    expect(withCosts.expectedNetLines! - base.expectedNetLines!).toBeCloseTo(-4, 9);
+    const big = evaluateSignal(inputs({ fair: fxFair, sourceErrorLines: 0, slippageLines: 40 }));
+    expect(big.signal).toBeNull();
+    expect(big.rejections).toContain("NET_BELOW_MARGIN");
+    expect(big.explanationFa).toMatch(/^ورود رد شد: .*سود خالص مورد انتظار کمتر از هزینه/);
   });
   it("1.1: the FX gap is a hard rejection BY DEFAULT (allowNoFxModel = false)", () => {
     expect(DEFAULT_SIGNAL_CONFIG.allowNoFxModel).toBe(false);
