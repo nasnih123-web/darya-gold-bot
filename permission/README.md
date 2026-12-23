@@ -35,3 +35,23 @@
 ## ساخت E2E
 `scripts/build-e2e.mjs` (هرگز بسته‌بندی نمی‌شود) قفل را فقط روی صفحهٔ FIXTURE محلی که
 `<meta name="dg-e2e-fixture" content="LOCAL-FIXTURE-NOT-DARYAGOLD">` دارد باز می‌کند؛ سایت واقعی این نشانه را ندارد.
+
+## 1.3 — کپی معامله بین دو حساب خودتان (TRADE COPIER)
+کلیک در **حساب دوم** (دنبال‌کننده) علاوه بر رکورد بالا نیاز دارد که محدودهٔ همان رکورد صریحاً کپی معامله را شامل شود:
+
+```json
+"scope": { "url": "https://daryagold.com/market/demo/mazaneh", "demoOnly": true, "automatedClicks": true, "copyTradingOwnAccounts": true }
+```
+
+فقط وقتی این را بنویسید که اجازهٔ کتبی دریاگلد **کپی/هماهنگ‌کردن معامله بین دو حساب شما** را هم پوشش می‌دهد (چند حسابی ممکن است خلاف قوانین سایت باشد). کد: `src/core/copier/copier-lock.ts`.
+
+### بازار واقعی (معاملات تعهدی) — جای خالی قفل‌شده
+این نسخه هیچ کدی برای صفحهٔ بازار واقعی ندارد. فایل‌های زیر در زمان ساخت خوانده می‌شوند و **در مخزن وجود ندارند** (پس قفل):
+
+| فایل | محتوا |
+|---|---|
+| `permission/REAL_COPIER_PERMISSION.json` | `schema: "dg-real-copier-permission/1"`، `issuer`، `reference`، `documentSha256`، `scope: { realMarket: true, copyTradingAcrossOwnAccounts: true, automatedClicks: true }`، `validUntil` اختیاری |
+| `permission/REAL_PAGE_CALIBRATION.json` | `schema: "dg-real-page-calibration/1"`، `pageUrl`، `calibratedOn`، `controls` — خروجی کالیبراسیون مالک روی صفحهٔ واقعی |
+| `permission/COPIER_DEMO_CYCLES.json` | `schema: "dg-copier-demo-cycles/1"` — فهرست دانلودی از پنجرهٔ حساب دوم؛ دست‌کم ۲۰ چرخهٔ DEMO با بازکردن و بستن تأییدشده |
+
+حتی با هر سه فایل، `REAL_ADAPTER_IMPLEMENTED = false` است و قفل باز نمی‌شود؛ یک نسخهٔ جدیدِ بازبینی‌شده لازم است.
