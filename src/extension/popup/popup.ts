@@ -11,6 +11,8 @@ import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
 import { tradesBundle, tradesCsv, type TradeRecord } from "../../core/execution/trade-record";
 import { estimateLag, DEFAULT_LAG_CONFIG } from "../../core/latency/lag";
 import { decomposeDelays } from "../../core/latency/delays";
+import { expectancy, type PaperTrade } from "../../core/strategy/paper";
+import type { SiteSample } from "../../storage/history-db";
 import { toCsv, isoUtc } from "../../core/export/export";
 import { renderLiveOunce, renderSources } from "./sources";
 import { renderSites } from "./sites";
@@ -63,6 +65,22 @@ async function prepareExport(): Promise<void> {
       `darya-lag-events-${stamp}.csv`,
       "text/csv",
     );
+    // 1.2: paper (dry-run) trades — predicted vs realised per trade — and generic-site samples.
+    const paper = (await db.all<PaperTrade>("paper")).sort((a, b) => a.openedAtUtcMs - b.openedAtUtcMs);
+    const bySite = [...new Set(paper.map((p) => p.siteId))].map((id) => ({ siteId: id, expectancy: expectancy(paper.filter((p) => p.siteId === id)) }));
+    link(out, `JSON معاملات کاغذی (${paper.length})`, JSON.stringify({ provenance: "PAPER_LIVE_DATA", note: "dry run on live data; no order was placed", expectancyBySite: bySite, trades: paper }, null, 1), `paper-trades-${stamp}.json`, "application/json");
+    link(
+      out,
+      `CSV معاملات کاغذی (${paper.length})`,
+      toCsv(
+        ["provenance", "site_id", "direction", "opened_utc", "entry", "predicted_net", "cost", "planned_exit_utc", "status", "closed_utc", "exit", "realised_net", "close_reason", "units"],
+        paper.map((p) => [p.provenance, p.siteId, p.direction, isoUtc(p.openedAtUtcMs), p.entryPrice, p.predictedNet, p.cost, isoUtc(p.plannedExitAtUtcMs), p.status, isoUtc(p.closedAtUtcMs), p.exitPrice, p.realisedNet, p.closeReason, p.units]),
+      ),
+      `paper-trades-${stamp}.csv`,
+      "text/csv",
+    );
+    const ss = await db.all<SiteSample>("siteSamples");
+    if (ss.length) link(out, `CSV قیمت سایت‌های دیگر (${ss.length})`, toCsv(["provenance", "site_id", "observed_utc", "price", "selector"], ss.map((r) => ["REAL_LOGGED", r.siteId, isoUtc(r.tsUtcMs), r.price, r.selector])), `site-samples-${stamp}.csv`, "text/csv");
     status.textContent = "پیوندها آماده‌اند؛ برای ذخیره روی هرکدام کلیک کنید.";
   } finally {
     db.close();
