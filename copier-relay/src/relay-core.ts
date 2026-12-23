@@ -159,7 +159,7 @@ export class RelayHub {
     const peer = this.peers[this.other(role)];
     if (!peer?.authed) {
       this.d.log({ ev: "NO_PEER", role, eventId: env.eventId, kind: env.body.kind });
-      this.send(c, { t: "error", code: "NO_PEER" });
+      this.send(c, { t: "error", code: "NO_PEER", eventId: env.eventId, kind: env.body.kind });
       return;
     }
     const relayOutMs = this.d.now();

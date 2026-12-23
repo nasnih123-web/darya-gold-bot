@@ -128,7 +128,7 @@ describe("local relay (real loopback WebSocket)", () => {
     const L = open(r.port);
     await auth(L, "LEADER");
     L.ws.send(JSON.stringify({ t: "msg", env: await signEnvelope(SECRET, env(1)) }));
-    expect(await L.next((f) => f.t === "error")).toMatchObject({ code: "NO_PEER" });
+    expect(await L.next((f) => f.t === "error")).toMatchObject({ code: "NO_PEER", eventId: "L-1", kind: "BASELINE" });
     const F = open(r.port);
     await auth(F, "FOLLOWER");
     await new Promise((res) => setTimeout(res, 100));

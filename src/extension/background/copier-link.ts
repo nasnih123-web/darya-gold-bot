@@ -193,7 +193,8 @@ export class CopierLink {
       return;
     }
     if (f.t === "error") {
-      if (f.code === "NO_PEER" && role === "LEADER") await this.halt("NOT_DELIVERED", "رویداد حساب اصلی به حساب دوم نرسید (مرورگر دوم به رله وصل نیست) — کپی ناهماهنگ شد؛ حساب دوم را دستی بررسی کنید", "LEADER");
+      // A BASELINE nobody received is harmless (the follower starts flat anyway); a lost OPEN/CLOSE/MODIFY/HALT is not.
+      if (f.code === "NO_PEER" && role === "LEADER" && f.kind !== "BASELINE") await this.halt("NOT_DELIVERED", "رویداد حساب اصلی به حساب دوم نرسید (مرورگر دوم به رله وصل نیست) — کپی ناهماهنگ شد؛ حساب دوم را دستی بررسی کنید", "LEADER");
       else await this.put({ lastErrorFa: `رله: ${f.code}` });
       return;
     }

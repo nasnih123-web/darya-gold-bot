@@ -75,7 +75,7 @@ export type RelayFrame =
   | { readonly t: "msg"; readonly env: unknown; readonly relayInMs?: number; readonly relayOutMs?: number }
   | { readonly t: "ping"; readonly ms: number }
   | { readonly t: "pong"; readonly ms: number; readonly relayMs: number }
-  | { readonly t: "error"; readonly code: string };
+  | { readonly t: "error"; readonly code: string; readonly eventId?: string; readonly kind?: string };
 
 export function parseFrame(text: unknown): RelayFrame | null {
   if (typeof text !== "string" || text.length > 16_384) return null;
