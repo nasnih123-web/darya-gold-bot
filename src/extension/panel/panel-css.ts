@@ -31,6 +31,10 @@ button.set{border-color:#2bb3a3}
 summary{cursor:pointer;color:#f3d36b}
 .log{max-height:140px;overflow:auto;font-size:11px;background:#0b0e15;border-radius:8px;padding:4px 6px}
 .ev.warn{color:#f3d36b}.ev.error{color:#ff8a92}.ev.info{color:#97a2b6}
+.chart{background:#0b0e15;border-radius:8px;padding:4px;font-size:11px;color:#97a2b6}
+.chart path.lx{stroke:#f3d36b;stroke-width:1.4}
+.chart path.ld{stroke:#2bb3a3;stroke-width:1.4}
+.legend{font-size:10px;color:#97a2b6}
 .foot{font-size:10px;color:#6f7a8e;margin-top:6px}
 @media (max-width:480px){.p{bottom:6px;left:6px;font-size:12px}.big{font-size:16px}}
 `;

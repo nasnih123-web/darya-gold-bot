@@ -8,6 +8,8 @@
  */
 import { EXT_HOST_ID, EXT_OWNED_ATTR, READ_FIELD_FA, READ_FIELDS, type ReadField } from "../content/page-reader";
 import { PANEL_CSS } from "./panel-css";
+import type { ChartData } from "../messages";
+import type { LiveAnalysis } from "../../core/analysis/live";
 import { CONTROL_FIELD_FA, CONTROL_FIELDS, type ControlField } from "../content/controls";
 
 export interface PanelView {
@@ -28,6 +30,9 @@ export interface PanelView {
   readonly calibration: Readonly<Partial<Record<ReadField, boolean>>>;
   readonly controls: Readonly<Record<ControlField, string>>;
   readonly volume: number | null;
+  readonly spread: number | null;
+  readonly chart: ChartData | null;
+  readonly analysis: LiveAnalysis | null;
   readonly pickingFor: ReadField | ControlField | null;
   readonly samplesRecorded: number;
   readonly events: readonly { readonly time: string; readonly level: "info" | "warn" | "error"; readonly text: string }[];
@@ -49,6 +54,64 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: 
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+const CONF_FA: Readonly<Record<string, string>> = {
+  OK: "معتبر",
+  INSUFFICIENT_DATA: "دادهٔ ناکافی",
+  NOT_SIGNIFICANT: "معنادار نیست",
+  UNSTABLE: "ناپایدار",
+  OOS_FAILED: "رد در آزمون خارج از نمونه",
+  UNCERTAIN: "عدم‌قطعیت بالا",
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/**
+ * Synchronized step chart of REAL logged data only: XAU (gold line, right axis) and Darya
+ * (teal line, left axis) on one shared time axis. Points are drawn as steps between real
+ * observations; nothing is interpolated, smoothed, animated or extrapolated.
+ */
+export function buildChart(doc: Document, c: ChartData | null, w = 330, h = 120): Element {
+  const wrap = doc.createElement("div");
+  wrap.className = "chart";
+  if (!c || c.xau.length < 2 || c.darya.length < 2) {
+    wrap.textContent = "نمودار: دادهٔ ثبت‌شدهٔ کافی در ۲ ساعت اخیر وجود ندارد (هیچ دادهٔ ساختگی نمایش داده نمی‌شود).";
+    return wrap;
+  }
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "نمودار هم‌زمان اونس و مظنه از داده‌های ثبت‌شده");
+  const x = (t: number) => ((t - c.fromT) / Math.max(1, c.toT - c.fromT)) * (w - 4) + 2;
+  const line = (pts: readonly (readonly [number, number])[], cls: string) => {
+    const vs = pts.map((p) => p[1]);
+    const lo = Math.min(...vs);
+    const hi = Math.max(...vs);
+    const y = (v: number) => h - 14 - ((v - lo) / Math.max(1e-9, hi - lo)) * (h - 28);
+    let d = "";
+    pts.forEach((p, i) => {
+      const px = x(Math.max(p[0], c.fromT)).toFixed(1);
+      const py = y(p[1]).toFixed(1);
+      if (i === 0) d += `M${px},${py}`;
+      else d += `H${px}V${py}`; // step: hold the previous value until the next real observation
+    });
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", cls);
+    path.setAttribute("fill", "none");
+    svg.appendChild(path);
+    return { lo, hi };
+  };
+  const xr = line(c.xau, "lx");
+  const dr = line(c.darya, "ld");
+  wrap.appendChild(svg);
+  const leg = doc.createElement("div");
+  leg.className = "legend";
+  leg.textContent = `اونس ${fa(xr.lo, 2)}–${fa(xr.hi, 2)} · مظنه ${fa(dr.lo)}–${fa(dr.hi)} · ${fa(c.xau.length)}/${fa(c.darya.length)} نقطهٔ واقعی`;
+  wrap.appendChild(leg);
+  return wrap;
 }
 
 export class Panel {
@@ -133,10 +196,40 @@ export class Panel {
       v.ounce.freshnessFa === "تازه" ? "" : "warn",
     );
     card("مظنهٔ دریاگلد", fa(v.mazaneh.value), `${v.mazaneh.statusFa}${v.mazaneh.ageSec !== null ? ` · ${fa(v.mazaneh.ageSec)} ث پیش` : ""}`, v.mazaneh.value === null ? "warn" : "");
-    card("تأخیر برآوردی", "نامشخص", "مدل تأخیر در فاز ۳ ساخته می‌شود", "off");
+    const L = v.analysis?.lag;
+    card(
+      "تأخیر برآوردی",
+      L && L.lagSec !== null ? `${fa(L.lagSec, 1)} ث` : "نامشخص",
+      L ? `${CONF_FA[L.confidence] ?? L.confidence}${L.intervalSec ? ` · بازه ${fa(L.intervalSec[0], 0)}–${fa(L.intervalSec[1], 0)} ث` : ""} · ${fa(L.validEvents)} رویداد معتبر` : "هنوز تحلیلی انجام نشده",
+      L && L.confidence === "OK" ? "" : "off",
+    );
     card("نشانهٔ دمو", v.demo.verified ? "تأیید شد" : "تأیید نشد", v.demo.evidence ? `شاهد: «${v.demo.evidence}»` : "از DOM سایت", v.demo.verified ? "" : "warn");
     b.append(grid);
     b.append(el(d, "div", "src", `منبع اونس: ${v.ounce.source} — به‌روزرسانی حدود ۳۰ ثانیه‌ای؛ برای تأخیرهای چندثانیه‌ای ممکن است کافی نباشد.${v.ounce.error ? ` خطا: ${v.ounce.error}` : ""}`));
+
+    b.append(el(d, "h4", "", "نمودار هم‌زمان (۲ ساعت اخیر، فقط دادهٔ ثبت‌شده)"), buildChart(d, v.chart));
+    const an = v.analysis;
+    const op = el(d, "div", "grid");
+    const opc = (label: string, value: string, cls = "") => {
+      const c = el(d, "div", `card small ${cls}`);
+      c.append(el(d, "small", "", label), el(d, "div", "mid", value));
+      op.append(c);
+    };
+    opc("فاصلهٔ ارزش منصفانه", an?.fair ? `${fa(an.fair.residualLines, 1)} خط` : "نامشخص");
+    opc("حرکت باقی‌ماندهٔ برآوردی", an?.fair ? `${fa(an.fair.remainingLines, 1)} خط` : "نامشخص");
+    opc("هزینهٔ رفت‌وبرگشت", an ? `${fa(an.decision.costLines, 1)} خط` : "نامشخص");
+    opc("حاشیهٔ اطمینان", an ? `${fa(an.decision.safetyMarginLines)} خط` : "نامشخص");
+    opc("سود خالص مورد انتظار", an?.decision.expectedNetLines != null ? `${fa(an.decision.expectedNetLines, 1)} خط` : "نامشخص");
+    opc("جهت (فقط شبیه‌سازی)", an?.decision.direction ? (an.decision.direction === "BUY" ? "خرید" : "فروش") : "بدون سیگنال", an?.decision.direction ? "" : "off");
+    opc("اسپرد نمایش‌داده‌شده", v.spread === null ? "نامشخص" : `${fa(v.spread)} خط`);
+    opc("مدت اعتبار سیگنال", an?.decision.expiresAtUtcMs ? new Date(an.decision.expiresAtUtcMs).toLocaleTimeString("fa-IR") : "—");
+    b.append(el(d, "h4", "", "فرصت معاملاتی — فقط اجرای خشک، بدون کلیک"), op);
+    if (an) {
+      const notes = el(d, "ul", "reasons");
+      for (const r of [...an.decision.rejectionsFa.map((x) => `رد: ${x}`), ...an.lag.reasonsFa, ...(an.fair?.fxMissing ? ["نرخ ارز ورودی مدل نیست (گزارش‌شده)."] : []), ...an.qualityWarningsFa].slice(0, 8)) notes.append(el(d, "li", "", r));
+      b.append(notes);
+      b.append(el(d, "div", "src", `وضوح اونس: انتشار هر ${fa(an.lag.publicationCadenceSec, 0)} ث، انحراف معیار کوانتیزه ${fa(an.lag.quantizationSdSec, 1)} ث، تأخیر رسیدن ${fa(an.lag.deliveryDelaySec, 1)} ث · ردیف‌ها: اونس ${fa(an.ounceRows)}، مظنه ${fa(an.mazanehRows)}`));
+    }
 
     const acc = el(d, "div", "grid");
     const accLabels: Record<keyof PanelView["account"], string> = {

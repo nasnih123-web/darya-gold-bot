@@ -18,7 +18,8 @@ import { evaluateHalt, HALT_REASON_FA, type HaltReason } from "../../core/risk/h
 import { restoreState, transition, type BotState } from "../../core/execution/state";
 import { KEYS, type TypedStore } from "../../storage/kv";
 import type { EventLevel, EventRecord } from "../../storage/history-db";
-import type { Request, Response } from "../messages";
+import type { ChartData, Request, Response } from "../messages";
+import type { LiveAnalysis } from "../../core/analysis/live";
 import { Panel, type PanelView } from "../panel/panel";
 import { verifyDemo, type DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
@@ -98,6 +99,10 @@ export class ContentApp {
   lastRead: FieldRead | null = null;
   ounce: OunceSnapshot | null = null;
   samplesThisSession = 0;
+  chart: ChartData | null = null;
+  analysis: LiveAnalysis | null = null;
+  spread: FieldRead | null = null;
+  private lastAnalysisAt = Number.NEGATIVE_INFINITY;
   readonly events: { tsUtcMs: number; level: EventLevel; text: string }[] = [];
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private hostGuard: MutationObserver | null = null;
@@ -185,6 +190,7 @@ export class ContentApp {
     if (this.state === "COLLECTING") this.watcher.start();
     this.heartbeat = setInterval(() => void this.tick(), this.heartbeatMs);
     this.log("info", "ACTIVATE", "صفحهٔ بازار دموی مظنه تشخیص داده شد.");
+    this.renderNow();
     void this.tick();
   }
 
@@ -220,6 +226,11 @@ export class ContentApp {
       this.storageOk = false;
       this.log("error", "SW_UNREACHABLE", `ارتباط با سرویس‌ورکر قطع است: ${e instanceof Error ? e.message : String(e)}`);
     }
+    this.spread = readField(this.deps.doc, this.calibration.spread);
+    if (now - this.lastAnalysisAt >= 30_000) {
+      this.lastAnalysisAt = now;
+      await this.refreshAnalysis();
+    }
     const ounceFreshness = classifyFreshness(this.ounce?.quote ?? null, now);
     const acc = this.account;
     this.haltReasons = evaluateHalt({
@@ -240,6 +251,22 @@ export class ContentApp {
       this.log("error", "HALT", `جمع‌آوری متوقف شد: ${this.haltReasons.filter((r) => COLLECTION_BLOCKING.has(r)).map((r) => HALT_REASON_FA[r]).join("، ")}`);
     }
     this.renderNow();
+  }
+
+  /** Chart + analysis from REAL logged data in the service worker (never fixtures). */
+  async refreshAnalysis(): Promise<void> {
+    const v = (r: FieldRead | undefined | null) => (r && r.status === "OK" ? r.value : null);
+    try {
+      const c = await this.deps.send({ type: "GET_CHART", windowMs: 2 * 3600_000 });
+      if (c.ok && "chart" in c) this.chart = c.chart;
+      const a = await this.deps.send({
+        type: "GET_ANALYSIS",
+        account: { portfolioValue: v(this.account?.portfolioValue), blockedAmount: v(this.account?.blockedAmount), margin: v(this.account?.margin), volume: this.volume, displayedSpreadLines: v(this.spread) },
+      });
+      if (a.ok && "analysis" in a) this.analysis = a.analysis;
+    } catch {
+      // Analysis is advisory; failure leaves values «نامشخص».
+    }
   }
 
   async start(): Promise<void> {
@@ -461,6 +488,9 @@ export class ContentApp {
       calibration: Object.fromEntries(Object.entries(this.calibration).map(([k, s]) => [k, !!s])),
       controls: Object.fromEntries(CONTROL_FIELDS.map((f) => [f, CONTROL_STATUS_FA[this.controlStatus[f] ?? "NOT_CALIBRATED"]])) as Record<ControlField, string>,
       volume: this.volume,
+      spread: v(this.spread ?? undefined),
+      chart: this.chart,
+      analysis: this.analysis,
       pickingFor: this.pickingFor,
       samplesRecorded: this.samplesThisSession,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),

@@ -8,6 +8,13 @@ import { isAllowedUrl } from "../content/url-guard";
 import { isRequest, type Response } from "../messages";
 import { KEYS, TypedStore } from "../../storage/kv";
 import type { HistoryDb } from "../../storage/history-db";
+import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align";
+import { chartPoints, liveAnalysis, type LiveAnalysis } from "../../core/analysis/live";
+import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
+
+const ANALYSIS_WINDOW_MS = 24 * 3600_000;
+const ANALYSIS_CACHE_MS = 60_000;
+const MAX_CHART_WINDOW_MS = 24 * 3600_000;
 
 function isOunceState(x: unknown): x is OunceFetchState {
   if (typeof x !== "object" || x === null) return false;
@@ -34,7 +41,10 @@ export interface HandlerDeps {
 
 export function createHandler(deps: HandlerDeps) {
   const fetcher = new OunceFetcher(deps.fetchJson, new KvOunceStateStore(deps.kv), deps.now ?? Date.now);
+  const now = deps.now ?? Date.now;
   let dbPromise: Promise<HistoryDb> | null = null;
+  // Derived (recomputable) cache only; losing it on a service-worker restart loses nothing.
+  let analysisCache: { at: number; key: string; value: LiveAnalysis } | null = null;
   const db = () => (dbPromise ??= deps.openDb().catch((e: unknown) => {
     dbPromise = null;
     throw e;
@@ -60,6 +70,25 @@ export function createHandler(deps: HandlerDeps) {
         case "GET_STATS": {
           const d = await db();
           return { ok: true, stats: { mazanehRows: await d.count("mazaneh"), ounceRows: await d.count("ounce"), eventRows: await d.count("events") } };
+        }
+        case "GET_CHART": {
+          const d = await db();
+          const toT = now();
+          const fromT = toT - Math.min(MAX_CHART_WINDOW_MS, Math.max(60_000, msg.windowMs));
+          const ounce = await d.range<OunceQuote>("ounce", fromT - 120_000, toT);
+          const maz = await d.range<MazanehSample>("mazaneh", fromT - 600_000, toT);
+          return { ok: true, chart: { xau: chartPoints(buildOunceSeries(ounce).series, fromT), darya: chartPoints(buildDaryaSeries(maz).series, fromT), fromT, toT } };
+        }
+        case "GET_ANALYSIS": {
+          const t = now();
+          const key = JSON.stringify(msg.account);
+          if (analysisCache && analysisCache.key === key && t - analysisCache.at < ANALYSIS_CACHE_MS) return { ok: true, analysis: analysisCache.value };
+          const d = await db();
+          const ounce = await d.range<OunceQuote>("ounce", t - ANALYSIS_WINDOW_MS, t);
+          const maz = await d.range<MazanehSample>("mazaneh", t - ANALYSIS_WINDOW_MS, t);
+          const value = liveAnalysis({ ounce, mazaneh: maz }, msg.account, t);
+          analysisCache = { at: t, key, value };
+          return { ok: true, analysis: value };
         }
       }
     } catch (e) {
