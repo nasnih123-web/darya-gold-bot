@@ -14,6 +14,8 @@ import { DEFAULT_LAG_CONFIG, estimateLag, type LagEstimate } from "../../core/la
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
 import { IdbExecRepo, isExecDoc } from "../../storage/exec-repo";
 import { isTradeRecord } from "../../core/execution/trade-record";
+import type { FeedHub } from "./feeds";
+import { classifyFreshness as freshnessOf } from "../../core/market-data/ounce";
 
 const ANALYSIS_WINDOW_MS = 24 * 3600_000;
 /**
@@ -47,6 +49,8 @@ export interface HandlerDeps {
   readonly fetchJson: FetchJson;
   readonly openDb: () => Promise<HistoryDb>;
   readonly now?: () => number;
+  /** Real-time feeds (absent in old tests ⇒ legacy 30 s HTTP source only). */
+  readonly feeds?: FeedHub;
 }
 
 export function createHandler(deps: HandlerDeps) {
@@ -68,6 +72,17 @@ export function createHandler(deps: HandlerDeps) {
     try {
       switch (msg.type) {
         case "GET_OUNCE": {
+          // A LIVE, quality-verified real-time feed takes precedence; otherwise the legacy 30 s HTTP
+          // source (labelled as such, never operational for automatic trading).
+          if (deps.feeds) {
+            await deps.feeds.ensure();
+            const fs = deps.feeds.status().xau;
+            const e = fs.latest;
+            if (fs.liveLabel && e) {
+              const quote: OunceQuote = { sourceId: e.sourceId, sourceName: e.sourceId, price: e.price, kind: e.bid !== null && e.ask !== null ? "MID" : "DISPLAYED_INDICATIVE", bid: e.bid, ask: e.ask, updatedAtUtcMs: e.publishedAtUtcMs, receivedAtUtcMs: e.receivedAtUtcMs };
+              return { ok: true, ounce: { quote, freshness: freshnessOf(quote, now(), { freshMs: 5000, staleMs: 15_000, futureToleranceMs: 2000, minRequestIntervalMs: 0, errorBackoffBaseMs: 0, errorBackoffMaxMs: 0 }), fromCache: false, newObservation: false, lastError: null, backoffUntilUtcMs: null } };
+            }
+          }
           const snap = await fetcher.get();
           if (snap.newObservation && snap.quote) await (await db()).addOunce(snap.quote);
           return { ok: true, ounce: snap };
@@ -93,16 +108,31 @@ export function createHandler(deps: HandlerDeps) {
         case "GET_ANALYSIS": {
           const t = now();
           const d = await db();
-          const ounce = await d.range<OunceQuote>("ounce", t - ANALYSIS_WINDOW_MS, t);
+          const allOunce = await d.range<OunceQuote>("ounce", t - ANALYSIS_WINDOW_MS, t);
+          // One source at a time: the analysis uses only rows of the newest row's source (never a mix).
+          const src = allOunce.length ? (allOunce[allOunce.length - 1] as OunceQuote).sourceId : null;
+          const ounce = src === null ? allOunce : allOunce.filter((q) => q.sourceId === src);
           const maz = await d.range<MazanehSample>("mazaneh", t - ANALYSIS_WINDOW_MS, t);
           const reuse = calib !== null && t - calib.at < CALIBRATION_MAX_AGE_MS && t >= calib.at && Math.abs(ounce.length - calib.ounceRows) + Math.abs(maz.length - calib.mazRows) <= CALIBRATION_MAX_NEW_ROWS;
           if (!reuse) {
             const lagCfg = { ...DEFAULT_LAG_CONFIG, bootstrapIterations: 100 };
             calib = { at: t, ounceRows: ounce.length, mazRows: maz.length, lag: estimateLag(buildOunceSeries(ounce).series, buildDaryaSeries(maz).series, t, lagCfg) };
           }
-          const value = liveAnalysis({ ounce, mazaneh: maz }, msg.account, t, { lag: (calib as { lag: LagEstimate }).lag });
+          const fs = deps.feeds?.status().xau ?? null;
+          const value = liveAnalysis({ ounce, mazaneh: maz }, msg.account, t, {
+            lag: (calib as { lag: LagEstimate }).lag,
+            fxSeries: deps.feeds?.fxSeries() ?? [],
+            modelRateType: deps.feeds?.fxConfig().modelRateType ?? null,
+            // The feed gate applies only when the analysed rows come from the selected real-time source.
+            feed: fs && src !== null && fs.selected === src ? { signalsAllowed: fs.signalsAllowed, blocksFa: fs.blocksFa } : null,
+            ...(deps.feeds ? { sourceErrorLines: (b: number) => (deps.feeds as FeedHub).sourceErrorLines(b) } : {}),
+          });
           return { ok: true, analysis: value };
         }
+        case "GET_FEEDS":
+          if (!deps.feeds) return { ok: false, error: "feeds not available" };
+          await deps.feeds.ensure();
+          return { ok: true, feeds: deps.feeds.status() };
         case "EXEC_LOAD":
           return { ok: true, exec: await exec.load() };
         case "EXEC_SAVE":

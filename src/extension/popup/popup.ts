@@ -9,6 +9,7 @@ import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align
 import { walkForward } from "../../core/simulation/sim";
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
 import { tradesBundle, tradesCsv, type TradeRecord } from "../../core/execution/trade-record";
+import { renderSources } from "./sources";
 
 const $ = (id: string) => document.getElementById(id);
 
@@ -79,3 +80,5 @@ async function runSimulation(): Promise<void> {
 
 $("btn-export")?.addEventListener("click", () => void prepareExport().catch((e: unknown) => { const s = $("status"); if (s) s.textContent = `خطا: ${String(e)}`; }));
 $("btn-sim")?.addEventListener("click", () => void runSimulation().catch((e: unknown) => { const s = $("sim"); if (s) s.textContent = `خطا: ${String(e)}`; }));
+const srcRoot = $("sources");
+if (srcRoot) void renderSources(srcRoot).catch((e: unknown) => { srcRoot.textContent = `خطا: ${String(e)}`; });

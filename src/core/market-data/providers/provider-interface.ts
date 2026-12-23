@@ -8,6 +8,7 @@
  *                          of the two above; a missing provider time is flagged, not filled in.
  * receivedMonotonicMs (performance.now) is used for intervals, so a wall-clock jump cannot fake a delay.
  */
+import type { HealthSummary } from "./source-health";
 
 export type ConnectionState =
   | "NOT_CONFIGURED" // no API key entered by the owner
@@ -107,6 +108,8 @@ export interface ProviderStatus {
   readonly lastError: string | null;
   readonly reconnects: number;
   readonly qualityReasonsFa: readonly string[];
+  /** Measured statistics (memory only; restart ⇒ starts again). */
+  readonly health: HealthSummary | null;
 }
 
 export interface MarketDataProvider {

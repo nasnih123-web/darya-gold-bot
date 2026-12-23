@@ -10,6 +10,7 @@ import type { AccountInputs, LiveAnalysis } from "../core/analysis/live";
 import type { ExecDoc } from "../storage/exec-repo";
 import type { CasResult } from "../storage/history-db";
 import type { TradeRecord } from "../core/execution/trade-record";
+import type { FeedsPublicStatus } from "./background/feeds";
 
 export type Request =
   | { readonly type: "GET_OUNCE" }
@@ -18,6 +19,7 @@ export type Request =
   | { readonly type: "GET_STATS" }
   | { readonly type: "GET_CHART"; readonly windowMs: number }
   | { readonly type: "GET_ANALYSIS"; readonly account: AccountInputs }
+  | { readonly type: "GET_FEEDS" }
   | { readonly type: "EXEC_LOAD" }
   | { readonly type: "EXEC_SAVE"; readonly doc: ExecDoc }
   | { readonly type: "TRADE_PUT"; readonly trade: TradeRecord }
@@ -41,6 +43,7 @@ export type Response =
   | { readonly ok: true; readonly stats: StatsResponse }
   | { readonly ok: true; readonly chart: ChartData }
   | { readonly ok: true; readonly analysis: LiveAnalysis }
+  | { readonly ok: true; readonly feeds: FeedsPublicStatus }
   | { readonly ok: true; readonly exec: ExecDoc | null }
   | { readonly ok: true; readonly cas: CasResult }
   | { readonly ok: true; readonly trades: readonly TradeRecord[] }
@@ -57,6 +60,7 @@ export function isRequest(x: unknown): x is Request {
     t === "GET_STATS" ||
     t === "GET_CHART" ||
     t === "GET_ANALYSIS" ||
+    t === "GET_FEEDS" ||
     t === "EXEC_LOAD" ||
     t === "EXEC_SAVE" ||
     t === "TRADE_PUT" ||

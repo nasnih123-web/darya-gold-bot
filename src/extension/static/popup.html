@@ -5,17 +5,19 @@
 <title>DaryaGold Latency Bot</title>
 <style>
 body{font:13px/1.9 Tahoma,Arial,sans-serif;width:320px;background:#0f131c;color:#e9edf4;padding:12px;margin:0}
-b{color:#f3d36b}button{background:#17524d;color:#e9fffd;border:1px solid #2bb3a3;border-radius:8px;padding:4px 8px;font:inherit;cursor:pointer}a.dl{display:block;color:#2bb3a3}pre{white-space:pre-wrap;font:12px/1.7 Tahoma,sans-serif;background:#0b0e15;padding:6px;border-radius:6px}.warn{color:#ffb3b8}code{direction:ltr;unicode-bidi:embed}
+b{color:#f3d36b}button{background:#17524d;color:#e9fffd;border:1px solid #2bb3a3;border-radius:8px;padding:4px 8px;font:inherit;cursor:pointer}a.dl{display:block;color:#2bb3a3}pre{white-space:pre-wrap;font:12px/1.7 Tahoma,sans-serif;background:#0b0e15;padding:6px;border-radius:6px}.warn{color:#ffb3b8}code{direction:ltr;unicode-bidi:embed}input.secret{-webkit-text-security:disc;direction:ltr;width:100%;box-sizing:border-box;margin:4px 0}form{margin:6px 0}small{display:block;color:#9aa6b8}select{margin:4px 0}
 </style>
 </head>
 <body>
 <b>ربات تأخیر مظنه — فقط دموی مظنه — نسخهٔ 1.1.0-dev</b>
 <p>پنل فقط در نشانی <code>https://daryagold.com/market/demo/mazaneh</code> ظاهر می‌شود. خودتان وارد حساب دمو شوید؛ افزونه هیچ رمز یا کدی نمی‌خواهد و ذخیره نمی‌کند.</p>
-<p>پیش‌فرض: اجرای خشک (بدون کلیک). اجرای خودکار فقط در بازار دموی مظنه، پس از اعلام اجازهٔ کتبی پشتیبانی توسط خود مالک، کالیبراسیون دکمهٔ بستن معامله، فعال‌سازی صریح با تایپ «دمو» و برقراری همهٔ ۱۰ شرط درست پیش از هر کلیک. خروجی «معاملات دمو» همهٔ رکوردهای ماشین حالت را دارد. منبع اونس رایگان و حدود ۳۰ ثانیه‌ای است؛ هیچ سودی تضمین نمی‌شود. روی صفحهٔ واقعی دریاگلد آزموده نشده است.</p>
+<p>پیش‌فرض: اجرای خشک (بدون کلیک). کلیک عملیاتی در سطح ساخت قفل است تا رکورد مجوز کتبی دریاگلد در مخزن ثبت و افزونه دوباره ساخته شود (تیک پنل مجوز نیست). منبع رایگان اونس حدود ۳۰ ثانیه‌ای است؛ منابع لحظه‌ای فقط با کلید مالک و پس از اندازه‌گیری کیفیت فعال می‌شوند. هیچ سودی تضمین نمی‌شود. روی صفحهٔ واقعی دریاگلد آزموده نشده است.</p>
 <p class="warn">پیش از هر استفادهٔ خودکار، اجازهٔ کتبی پشتیبانی دریاگلد لازم است؛ استفاده از ربات ممکن است به محدودیت حساب منجر شود.</p>
 <hr>
 <button id="btn-export" type="button">آماده‌سازی خروجی CSV / JSON</button>
 <div id="status"></div><div id="export-links"></div>
+<hr>
+<div id="sources"></div>
 <hr>
 <button id="btn-sim" type="button">اجرای شبیه‌سازی خشک روی دادهٔ ثبت‌شده</button>
 <div id="sim"></div>

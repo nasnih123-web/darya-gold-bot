@@ -8,6 +8,8 @@
  * executor (DomPageActuator) re-checks every gate before its single click.
  */
 import { EXT_HOST_ID, EXT_OWNED_ATTR, READ_FIELD_FA, READ_FIELDS, type ReadField } from "../content/page-reader";
+import type { FeedsPublicStatus } from "../background/feeds";
+import { feedLines } from "./feeds-view";
 import { PANEL_CSS } from "./panel-css";
 import type { ChartData } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
@@ -105,6 +107,8 @@ export interface PanelView {
   /** Static reasons why the demo executor cannot act (empty ⇒ ready; still gated per click). */
   readonly actuatorBlockersFa: readonly string[];
   readonly samplesRecorded: number;
+  /** 1.1: real-time XAU source and FX status from the service worker (null = unknown). */
+  readonly feeds: FeedsPublicStatus | null;
   readonly events: readonly { readonly time: string; readonly level: "info" | "warn" | "error"; readonly text: string }[];
 }
 
@@ -534,7 +538,15 @@ export class Panel {
     );
     card("نشانهٔ دمو", v.demo.verified ? "تأیید شد" : "تأیید نشد", v.demo.evidence ? `شاهد: «${v.demo.evidence}»` : "از DOM سایت", v.demo.verified ? "" : "warn");
     b.append(grid);
-    b.append(el(d, "div", "src", `منبع اونس: ${v.ounce.source} — به‌روزرسانی حدود ۳۰ ثانیه‌ای؛ برای تأخیرهای چندثانیه‌ای ممکن است کافی نباشد.${v.ounce.error ? ` خطا: ${v.ounce.error}` : ""}`));
+    b.append(el(d, "div", "src", `منبع اونس فعلی: ${v.ounce.source}${v.ounce.source.startsWith("gold-api") ? " — HTTP حدود ۳۰ ثانیه‌ای؛ برای تأخیرهای چندثانیه‌ای کافی نیست و عملیاتی نیست." : ""}${v.ounce.error ? ` خطا: ${v.ounce.error}` : ""}`));
+    // 1.1 §13 part 1 (XAU source) and part 4 (FX): honest states, never "live" without measured quality.
+    const fl = feedLines(v.feeds);
+    for (const sec of fl) {
+      b.append(el(d, "h4", "", sec.title));
+      const ul = el(d, "ul", `reasons ${sec.ok ? "ok" : "warn"}`);
+      for (const line of sec.lines) ul.append(el(d, "li", "", line));
+      b.append(ul);
+    }
 
     b.append(el(d, "h4", "", "نمودار هم‌زمان (۲ ساعت اخیر، فقط دادهٔ ثبت‌شده)"), buildChart(d, v.chart));
     const an = v.analysis;

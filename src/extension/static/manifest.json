@@ -4,13 +4,15 @@
   "short_name": "DG Latency",
   "version": "1.1.0",
   "version_name": "1.1.0-dev",
-  "description": "DaryaGold DEMO mazaneh market only: logging, lag analysis, dry run (default), risk limits, page-confirmed demo state machine and a gated demo click executor. No credentials, no real-market functionality.",
+  "description": "DaryaGold DEMO mazaneh market only: logging, lag analysis, dry run (default), risk limits, page-confirmed demo state machine; operational clicking locked at build level without a recorded written permission. No credentials, no real-market functionality.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
-    "https://api.gold-api.com/*"
+    "https://api.gold-api.com/*",
+    "https://api.goldprice.dev/*",
+    "https://api.tiingo.com/*"
   ],
   "background": {
     "service_worker": "background.js",

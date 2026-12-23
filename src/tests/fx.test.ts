@@ -128,7 +128,7 @@ describe("FX source adapters", () => {
     p.onEvent((e) => ev.push(e));
     p.start();
     const t0 = Date.now();
-    while (!ev.length && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+    while ((!ev.length || !got.includes("{}")) && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
     p.stop();
     for (const c of wss.clients) c.terminate();
     await new Promise<void>((r) => wss.close(() => r()));

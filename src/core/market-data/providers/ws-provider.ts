@@ -161,6 +161,7 @@ export abstract class WsProvider implements MarketDataProvider {
       lastError: this.lastError,
       reconnects: this.reconnects,
       qualityReasonsFa: q.reasonsFa,
+      health: this.health.summary(this.clock.mono()),
     };
   }
 

@@ -32,7 +32,7 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ["programmatic focus", /\.focus\s*\(/],
   ["direct value write to site inputs", /\.value\s*=[^=]/],
   ["XMLHttpRequest", /\bXMLHttpRequest\b/],
-  ["WebSocket", /\bWebSocket\b/],
+  ["WebSocket", /\bnew\s+WebSocket\b/],
   ["eval / Function", /\beval\s*\(|new\s+Function\s*\(/],
   ["password handling", /password/i],
   ["DaryaGold API endpoint", /daryagold\.com\/(api|v\d|graphql)/i],
@@ -141,8 +141,9 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
   it("1.1: WebSocket only to the documented market-data endpoints, never to DaryaGold", () => {
     const wss = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/wss?:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
     for (const u of wss) expect(u).toMatch(/^wss:\/\/(api\.goldprice\.dev\/v1\/stream|api\.tiingo\.com\/fx|api\.wallex\.ir\/connection\/websocket)$/);
-    const users = SRC.filter((f) => /\bWebSocket\b/.test(strip(readFileSync(f, "utf8")))).map(rel);
-    for (const f of users) expect(f.startsWith("src/core/market-data/providers/") || f.startsWith("src/core/market-data/fx/") || f === "src/extension/background/service-worker.ts" || f === "src/extension/background/feeds.ts").toBe(true);
+    // Exactly one place constructs sockets: the service worker's injected factory.
+    const users = SRC.filter((f) => /\bnew\s+WebSocket\b/.test(strip(readFileSync(f, "utf8")))).map(rel);
+    expect(users).toEqual(["src/extension/background/service-worker.ts"]);
   });
 
   it("built bundle (if present): exactly one click call site in content.js, none in background/popup; no execCommand", () => {
@@ -206,7 +207,8 @@ describe("manifest safety", () => {
   it("MV3, minimal permissions, exact domain", () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.permissions).toEqual(["storage"]);
-    expect(manifest.host_permissions).toEqual(["https://api.gold-api.com/*"]);
+    // 1.1: + the two REST hosts used ONLY for one snapshot after a WebSocket (re)connection (never polling).
+    expect(manifest.host_permissions).toEqual(["https://api.gold-api.com/*", "https://api.goldprice.dev/*", "https://api.tiingo.com/*"]);
     expect(manifest.content_scripts).toHaveLength(1);
     expect(manifest.content_scripts[0]!.matches).toEqual(["https://daryagold.com/*"]);
     expect(manifest.content_scripts[0]!.all_frames).toBe(false);

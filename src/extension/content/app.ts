@@ -28,6 +28,7 @@ import { KEYS, type TypedStore } from "../../storage/kv";
 import type { EventLevel, EventRecord } from "../../storage/history-db";
 import type { ChartData, Request, Response } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
+import type { FeedsPublicStatus } from "../background/feeds";
 import { Panel, type PanelView } from "../panel/panel";
 import { verifyDemo, type DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
@@ -155,6 +156,10 @@ export class ContentApp {
   lastDaryaChangeAtUtcMs: number | null = null;
   /** Evaluations requested by effective input changes (diagnostics/tests). */
   evaluations = 0;
+  /** 1.1: real-time source / FX status from the service worker. */
+  feeds: FeedsPublicStatus | null = null;
+  /** 1 s local pull of the SW's latest real-time event while a feed is LIVE (local IPC, not network polling). */
+  private fastOunce: ReturnType<typeof setInterval> | null = null;
   readonly events: { tsUtcMs: number; level: EventLevel; text: string }[] = [];
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private hostGuard: MutationObserver | null = null;
@@ -303,6 +308,8 @@ export class ContentApp {
     this.hostGuard = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
+    if (this.fastOunce) clearInterval(this.fastOunce);
+    this.fastOunce = null;
     this.deps.doc.removeEventListener("keydown", this.onKey, true);
     for (const t of PICK_GUARD_EVENTS) this.deps.win.removeEventListener(t, this.onPickGuard, true);
     this.pickingFor = null;
@@ -321,6 +328,7 @@ export class ContentApp {
     this.account = readAccount(this.deps.doc, this.calibration);
     this.revalidateControls();
     await this.pullOunce();
+    await this.pullFeeds();
     this.spread = readField(this.deps.doc, this.calibration.spread);
     // Chart is display-only and may refresh slowly; the DECISION is re-evaluated on every effective
     // input change (pullOunce / recordSample → requestEvaluation), never on a 30 s timer.
@@ -378,6 +386,22 @@ export class ContentApp {
     } catch (e) {
       this.storageOk = false;
       this.log("error", "SW_UNREACHABLE", `ارتباط با سرویس‌ورکر قطع است: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Real-time source / FX status (display + fast pull while LIVE). */
+  async pullFeeds(): Promise<void> {
+    try {
+      const r = await this.deps.send({ type: "GET_FEEDS" });
+      this.feeds = r.ok && "feeds" in r ? r.feeds : null;
+    } catch {
+      this.feeds = null;
+    }
+    const live = this.active && this.feeds?.xau.liveLabel === true;
+    if (live && !this.fastOunce) this.fastOunce = setInterval(() => void this.pullOunce(), 1000);
+    if (!live && this.fastOunce) {
+      clearInterval(this.fastOunce);
+      this.fastOunce = null;
     }
   }
 
@@ -806,6 +830,7 @@ export class ContentApp {
       tradeClose: { ok: tradeCloseCalibrationStatus(this.tradeClose) === "OK", statusFa: TRADE_CLOSE_STATUS_FA[tradeCloseCalibrationStatus(this.tradeClose)] },
       actuatorBlockersFa: this.actuator.readiness(),
       samplesRecorded: this.samplesThisSession,
+      feeds: this.feeds,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),
     };
   }
