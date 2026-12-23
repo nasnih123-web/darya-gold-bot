@@ -36,6 +36,9 @@ for (const target of ["chrome", "edge"]) {
   cpSync("dist", dir, { recursive: true });
   zipDir(dir, join(OUT, `darya-gold-bot-${target}-${ver}.zip`));
 }
+// 1.3: the local trade-copier relay (single-file Node bundle + start scripts), built by scripts/build-relay.mjs.
+if (!existsSync("dist-relay/copier-relay.cjs")) throw new Error("run node scripts/build-relay.mjs first (npm run package does)");
+zipDir("dist-relay", join(OUT, `darya-gold-copier-relay-${ver}.zip`));
 // Source: git archive of HEAD (only committed files).
 const head = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
 execFileSync("git", ["archive", "--format=zip", `--prefix=darya-gold-bot-${ver}/`, "-o", join(OUT, `darya-gold-bot-source-${ver}.zip`), "HEAD"]);
@@ -55,6 +58,8 @@ const docs = [
   ["docs/reports/LIMITS_AND_RISKS.md", "LIMITS_AND_RISKS.fa.md"],
   ["docs/reports/MULTISITE_REALTIME.md", "MULTISITE_REALTIME.fa.md"],
   ["docs/reports/REAL_PAGE_OBSERVATION_2026-12-24.md", "REAL_PAGE_OBSERVATION_2026-12-24.fa.md"],
+  ["docs/COPIER.fa.md", "COPIER.fa.md"],
+  ["docs/reports/TRADE_COPIER.md", "TRADE_COPIER.md"],
 ];
 for (const [src, dst] of docs) if (existsSync(src)) cpSync(src, join(OUT, dst));
 const sums = readdirSync(OUT).filter((f) => f !== "SHA256SUMS").sort().map((f) => `${createHash("sha256").update(readFileSync(join(OUT, f))).digest("hex")}  ${f}`);

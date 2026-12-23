@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["dist/**", "dist-e2e/**", "node_modules/**", "legacy/**", "artifacts/**", "coverage/**", "test-results/**", "playwright-report/**"] },
+  { ignores: ["dist/**", "dist-e2e/**", "dist-relay/**", "node_modules/**", "legacy/**", "artifacts/**", "coverage/**", "test-results/**", "playwright-report/**"] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
