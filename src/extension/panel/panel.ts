@@ -8,6 +8,7 @@
  */
 import { EXT_HOST_ID, EXT_OWNED_ATTR, READ_FIELD_FA, READ_FIELDS, type ReadField } from "../content/page-reader";
 import { PANEL_CSS } from "./panel-css";
+import { CONTROL_FIELD_FA, CONTROL_FIELDS, type ControlField } from "../content/controls";
 
 export interface PanelView {
   readonly botStateFa: string;
@@ -25,7 +26,9 @@ export interface PanelView {
   };
   readonly account: Readonly<Record<"totalBalance" | "portfolioValue" | "blockedAmount" | "margin", number | null>>;
   readonly calibration: Readonly<Partial<Record<ReadField, boolean>>>;
-  readonly pickingFor: ReadField | null;
+  readonly controls: Readonly<Record<ControlField, string>>;
+  readonly volume: number | null;
+  readonly pickingFor: ReadField | ControlField | null;
   readonly samplesRecorded: number;
   readonly events: readonly { readonly time: string; readonly level: "info" | "warn" | "error"; readonly text: string }[];
 }
@@ -34,7 +37,7 @@ export interface PanelActions {
   onStart(): void;
   onStop(): void;
   onEmergency(): void;
-  onPick(field: ReadField): void;
+  onPick(field: ReadField | ControlField): void;
 }
 
 const fa = (n: number | null, digits = 0): string =>
@@ -165,7 +168,8 @@ export class Panel {
 
     const cal = el(d, "details", "cal");
     cal.append(el(d, "summary", "", "کالیبراسیون عناصر خواندنی"));
-    cal.append(el(d, "p", "hint", v.pickingFor ? `روی «${READ_FIELD_FA[v.pickingFor]}» در صفحه کلیک کنید (کلیک به سایت نمی‌رسد).` : "دکمه را بزنید و سپس روی همان عنصر در صفحهٔ سایت کلیک کنید."));
+    const pickLabel = v.pickingFor === null ? null : (CONTROL_FIELDS as readonly string[]).includes(v.pickingFor) ? CONTROL_FIELD_FA[v.pickingFor as ControlField] : READ_FIELD_FA[v.pickingFor as ReadField];
+    cal.append(el(d, "p", "hint", pickLabel ? `روی «${pickLabel}» در صفحه کلیک کنید (کلیک به سایت نمی‌رسد؛ Esc برای لغو).` : "دکمه را بزنید و سپس روی همان عنصر در صفحهٔ سایت کلیک کنید."));
     const picks = el(d, "div", "picks");
     for (const f of READ_FIELDS) {
       const x = el(d, "button", v.calibration[f] ? "set" : "", `${READ_FIELD_FA[f]} ${v.calibration[f] ? "✓" : "—"}`);
@@ -177,6 +181,20 @@ export class Panel {
       picks.append(x);
     }
     cal.append(picks);
+    cal.append(el(d, "p", "hint", "عناصر کنترلی — در این نسخه فقط ذخیره و پس از هر تغییر صفحه دوباره اعتبارسنجی می‌شوند؛ هیچ‌گاه کلیک نمی‌شوند:"));
+    const ctl = el(d, "div", "picks");
+    for (const f of CONTROL_FIELDS) {
+      const ok = v.controls[f] === "معتبر";
+      const x = el(d, "button", ok ? "set" : "", `${CONTROL_FIELD_FA[f]}: ${v.controls[f]}`);
+      x.type = "button";
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.actions.onPick(f);
+      });
+      ctl.append(x);
+    }
+    cal.append(ctl);
+    cal.append(el(d, "p", "hint", `حجم خوانده‌شده از صفحه: ${fa(v.volume, 2)}`));
     b.append(cal);
 
     b.append(el(d, "div", "src", `تغییرات ثبت‌شدهٔ مظنه در این نشست: ${fa(v.samplesRecorded)}`));

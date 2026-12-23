@@ -298,4 +298,27 @@ describe("ContentApp lifecycle", () => {
     expect(await new TypedStore(backend).read(KEYS.calibration, (x): x is object => typeof x === "object")).toEqual({ portfolioValue: 'b[data-testid="portfolio"]' });
     await app.dispose();
   });
+
+  it("picking the BUY button stores a fingerprint only: pointer/mouse/click never reach the site (window capture guard)", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    const backend = new MemoryBackend();
+    const { app } = makeApp(dom, backend);
+    await app.init();
+    const seen: string[] = [];
+    for (const t of ["pointerdown", "mousedown", "mouseup", "click"]) {
+      doc.querySelector(".buy")!.addEventListener(t, () => seen.push(t));
+      dom.window.addEventListener(t, () => seen.push(`win-bubble-${t}`));
+    }
+    app.pickingFor = "buyButton";
+    for (const t of ["pointerdown", "mousedown", "mouseup", "click"]) doc.querySelector(".buy")!.dispatchEvent(new dom.window.MouseEvent(t, { bubbles: true, cancelable: true }));
+    expect(seen).toEqual([]);
+    expect(app.controls.buyButton).toMatchObject({ tag: "BUTTON", text: "خرید" });
+    expect(app.controlStatus.buyButton).toBe("OK");
+    // DOM change → re-validation marks it CHANGED (must not be used).
+    doc.querySelector(".buy")!.textContent = "خرید سریع";
+    await app.tick();
+    expect(app.controlStatus.buyButton).toBe("CHANGED");
+    await app.dispose();
+  });
 });

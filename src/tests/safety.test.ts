@@ -51,8 +51,24 @@ describe("read-only phase: no trading path in shipped source", () => {
     for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com)/);
   });
 
-  it("calibration offers no trade controls (buy/sell/volume/close) in this phase", () => {
+  it("read-field calibration contains no trade controls", () => {
     for (const f of READ_FIELDS) expect(f).not.toMatch(/buy|sell|volume|close|order/i);
+  });
+
+  it("trade-control selectors are only stored/validated: every use in the controller goes to validateControl/readVolume/storage", () => {
+    const code = strip(readFileSync("src/extension/content/app.ts", "utf8"));
+    const uses = code.split("\n").filter((l) => /this\.controls\b/.test(l));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const l of uses) expect(l).toMatch(/validateControl|readVolume|KEYS\.controls|this\.controls = (ctl|\{ \.\.\.this\.controls)|this\.controls\[f\] &&|controls: ControlCalibration/);
+    // Only controls.ts, app.ts and panel.ts know about control fields.
+    const knows = SRC.filter((f) => /CONTROL_FIELDS|buyButton|sellButton|tradeCloseButton/.test(strip(readFileSync(f, "utf8")))).map((f) => f.replace(/\\/g, "/")).sort();
+    expect(knows).toEqual(["src/extension/content/app.ts", "src/extension/content/controls.ts", "src/extension/panel/panel.ts"]);
+  });
+
+  it("the control validator exposes a status, never an element", () => {
+    const code = strip(readFileSync("src/extension/content/controls.ts", "utf8"));
+    expect(code).toMatch(/export function validateControl\([^)]*\): ControlStatus/);
+    expect(code).not.toMatch(/export function \w+\([^)]*\): (Element|HTMLElement|HTMLButtonElement)/);
   });
 
   it("built bundle (if present) also has no click/dispatch", () => {

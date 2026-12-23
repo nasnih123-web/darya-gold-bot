@@ -23,6 +23,7 @@ import { Panel, type PanelView } from "../panel/panel";
 import { verifyDemo, type DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
+import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
 import { RouteWatcher } from "./route-watcher";
 import { isAllowedUrl } from "./url-guard";
 
@@ -62,6 +63,8 @@ const COLLECTION_BLOCKING: ReadonlySet<HaltReason> = new Set<HaltReason>([
   "PRICE_MISSING",
 ]);
 
+const PICK_GUARD_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click", "dblclick", "auxclick"] as const;
+
 const STATE_FA: Readonly<Record<string, string>> = { STOPPED: "متوقف", COLLECTING: "در حال جمع‌آوری داده", HALTED: "متوقف‌شده به‌دلیل خطا" };
 const FRESH_FA: Readonly<Record<Freshness, string>> = { FRESH: "تازه", AGING: "رو به کهنگی", STALE: "کهنه", UNKNOWN: "نامشخص", FUTURE: "زمان آینده (خطای ساعت)" };
 const FIELD_STATUS_FA: Readonly<Record<FieldStatus, string>> = {
@@ -83,7 +86,10 @@ export class ContentApp {
   emergencyStop = false;
   calibration: Calibration = {};
   active = false;
-  pickingFor: ReadField | null = null;
+  pickingFor: ReadField | ControlField | null = null;
+  controls: ControlCalibration = {};
+  controlStatus: Partial<Record<ControlField, ControlStatus>> = {};
+  volume: number | null = null;
   storageOk = true;
   haltReasons: HaltReason[] = [];
   demo: DemoVerification = { verified: false, reason: "NO_DEMO_SIGN", evidence: null };
@@ -96,7 +102,15 @@ export class ContentApp {
   private hostGuard: MutationObserver | null = null;
   private readonly heartbeatMs: number;
   private readonly priceSilenceLimitMs: number;
-  private readonly onDocClick = (e: MouseEvent) => this.handlePickClick(e);
+  /** While picking, swallow every pointer/mouse/touch event at the window capture phase (the first listener on the path) so a picked buy/sell button can never trigger the site. */
+  private readonly onPickGuard = (e: Event) => {
+    if (!this.pickingFor) return;
+    const t = e.target && (e.target as Node).nodeType === 1 ? (e.target as Element) : null;
+    if (t && isExtensionOwned(t)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type === "click") this.handlePickClick(e as MouseEvent);
+  };
   private readonly onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape" && this.pickingFor) {
       this.pickingFor = null;
@@ -127,6 +141,8 @@ export class ContentApp {
     try {
       const cal = await this.deps.kv.read(KEYS.calibration, isCalibration);
       if (cal) this.calibration = cal;
+      const ctl = await this.deps.kv.read(KEYS.controls, isControlCalibration);
+      if (ctl) this.controls = ctl;
       const bot = await this.deps.kv.read(KEYS.botState, isPersistedBot);
       const restored = restoreState(bot?.state);
       this.state = restored.state;
@@ -162,8 +178,8 @@ export class ContentApp {
     });
     guard.observe(this.deps.doc.documentElement, { childList: true, subtree: true });
     this.hostGuard = guard;
-    this.deps.doc.addEventListener("click", this.onDocClick, true);
     this.deps.doc.addEventListener("keydown", this.onKey, true);
+    for (const t of PICK_GUARD_EVENTS) this.deps.win.addEventListener(t, this.onPickGuard, true);
     if (this.state === "COLLECTING") this.watcher.start();
     this.heartbeat = setInterval(() => void this.tick(), this.heartbeatMs);
     this.log("info", "ACTIVATE", "صفحهٔ بازار دموی مظنه تشخیص داده شد.");
@@ -177,8 +193,8 @@ export class ContentApp {
     this.hostGuard = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
-    this.deps.doc.removeEventListener("click", this.onDocClick, true);
     this.deps.doc.removeEventListener("keydown", this.onKey, true);
+    for (const t of PICK_GUARD_EVENTS) this.deps.win.removeEventListener(t, this.onPickGuard, true);
     this.pickingFor = null;
     this.panel.unmount();
     if (this.state === "COLLECTING") await this.setState("HALTED");
@@ -193,6 +209,7 @@ export class ContentApp {
     else this.lastRead = readField(this.deps.doc, this.calibration.mazanehPrice);
     this.demo = verifyDemo(this.deps.doc, href, this.calibration.demoIndicator);
     this.account = readAccount(this.deps.doc, this.calibration);
+    this.revalidateControls();
     try {
       const r = await this.deps.send({ type: "GET_OUNCE" });
       if (r.ok && "ounce" in r) this.ounce = r.ounce;
@@ -281,7 +298,22 @@ export class ContentApp {
     }
   }
 
-  private beginPick(f: ReadField): void {
+  /** Re-validates stored control fingerprints against the current DOM (status only, nothing is acted on). */
+  revalidateControls(): void {
+    const prev = this.controlStatus;
+    const next: Partial<Record<ControlField, ControlStatus>> = {};
+    for (const f of CONTROL_FIELDS) next[f] = validateControl(this.deps.doc, f, this.controls[f]);
+    for (const f of CONTROL_FIELDS) {
+      const was = prev[f];
+      const now = next[f] as ControlStatus;
+      if (was !== undefined && was !== now && this.controls[f] && f !== "tradeCloseButton")
+        this.log(now === "OK" ? "info" : "warn", "CONTROL_REVALIDATE", `اعتبارسنجی دوبارهٔ ${f}: ${CONTROL_STATUS_FA[now]}`);
+    }
+    this.controlStatus = next;
+    this.volume = readVolume(this.deps.doc, this.controls.volumeInput);
+  }
+
+  private beginPick(f: ReadField | ControlField): void {
     this.pickingFor = f;
     this.renderNow();
   }
@@ -294,8 +326,25 @@ export class ContentApp {
     // Swallow the click so it never reaches the site during calibration.
     e.preventDefault();
     e.stopImmediatePropagation();
+    if ((CONTROL_FIELDS as readonly string[]).includes(field)) {
+      const cf = field as ControlField;
+      const r = fingerprintControl(cf, target, this.sched.now());
+      if (!r.ok) {
+        this.log("warn", "CALIBRATE_REJECT", `انتخاب ${cf} رد شد: ${CONTROL_STATUS_FA[r.status]}`);
+        return;
+      }
+      this.controls = { ...this.controls, [cf]: r.fp };
+      this.pickingFor = null;
+      this.deps.kv.write(KEYS.controls, this.controls).catch(() => {
+        this.storageOk = false;
+      });
+      this.log("info", "CALIBRATED", `عنصر کنترلی فقط ذخیره شد (کلیک نمی‌شود): ${cf} → ${r.fp.selector}`);
+      void this.tick();
+      return;
+    }
+    const rf = field as ReadField;
     const selector = selectorFor(target);
-    if (field === "demoIndicator") {
+    if (rf === "demoIndicator") {
       const v = verifyDemo(this.deps.doc, this.deps.win.location.href, selector);
       if (!v.verified) {
         this.log("warn", "CALIBRATE_REJECT", `عنصر انتخاب‌شده نشانهٔ دمو معتبر نیست (${v.reason}).`);
@@ -308,7 +357,7 @@ export class ContentApp {
         return;
       }
     }
-    this.calibration = { ...this.calibration, [field]: selector };
+    this.calibration = { ...this.calibration, [rf]: selector };
     this.pickingFor = null;
     this.deps.kv.write(KEYS.calibration, this.calibration).catch(() => {
       this.storageOk = false;
@@ -362,6 +411,8 @@ export class ContentApp {
         margin: v(this.account?.margin),
       },
       calibration: Object.fromEntries(Object.entries(this.calibration).map(([k, s]) => [k, !!s])),
+      controls: Object.fromEntries(CONTROL_FIELDS.map((f) => [f, CONTROL_STATUS_FA[this.controlStatus[f] ?? "NOT_CALIBRATED"]])) as Record<ControlField, string>,
+      volume: this.volume,
       pickingFor: this.pickingFor,
       samplesRecorded: this.samplesThisSession,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),

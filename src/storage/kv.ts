@@ -14,6 +14,7 @@ export const KEYS = {
   botState: "dg.botState.v1",
   ounceFetch: "dg.ounceFetch.v1",
   lastMazaneh: "dg.lastMazaneh.v1",
+  controls: "dg.controls.v1",
 } as const;
 
 export class ChromeStorageBackend implements KeyValueBackend {
