@@ -27,6 +27,15 @@
  * clicked and answers UNKNOWN, which the engine escalates to RECOVERY_REQUIRED. There is no
  * automatic resend anywhere. Nothing here decides that a position opened or closed: only the
  * page's blocked amount does (engine, §12).
+ *
+ * 1.3 TRADE COPIER (follower page only): requestCopyOpen / requestCopyClose are the two other click paths.
+ * They do NOT use the latency-bot gate (the trade decision is the owner's manual trade in the leader
+ * account), but re-check their own conditions immediately before the click: the copier BUILD lock
+ * (core/copier/copier-lock.ts: permission record with copy-trading scope, or the local FIXTURE), copier
+ * readiness (buy/sell/«حجم»/«حد سود»/«حد ضرر» and the row close calibrated), exact URL + demo identity,
+ * the latency bot idle, «سریع» + «یک واحدی», the units/TP/SL written AND read back equal to the leader's,
+ * the denylist, and one click per copy id with no retry. Confirmation is the follower controller's job
+ * (blocked amount), never this file's.
  */
 import type { ActuationResult, CloseRequest, EntryRequest, PageActuator } from "../../core/execution/actuator";
 import type { MachineDoc } from "../../core/execution/doc";
@@ -42,6 +51,8 @@ import { readVolume, validateControl, type ControlCalibration } from "./controls
 import { currentLockStatus, type LockStatus } from "../../core/execution/operational-lock";
 import { hasFixtureMarker } from "./fixture-marker";
 import { isTradeCloseCalibration, resolveTradeClose, TRADE_CLOSE_STATUS_FA, type TradeCloseCalibration } from "./open-trades";
+import { demoCopierLock, type CopierLockStatus } from "../../core/copier/copier-lock";
+import { compiledE2eFixtureUnlock, compiledPermissionRecord } from "../../core/execution/operational-lock";
 
 export interface DomActuatorDeps {
   readonly doc: Document;
@@ -62,6 +73,35 @@ export interface DomActuatorDeps {
    * status); unit tests inject an explicit status.
    */
   readonly lockStatus?: () => LockStatus;
+  // ── 1.3 TRADE COPIER (follower) ──
+  /** Copier build lock (DEMO). Production never passes it (compiled record + fixture marker); tests inject. */
+  readonly copierLock?: () => CopierLockStatus;
+  /** The owner confirmed that the «حد سود»/«حد ضرر» order inputs take the same PRICE levels the open-trades row shows. */
+  readonly copierTpSlConfirmed?: () => boolean;
+  /** The latency-bot state machine is idle (no arm, no position): the copier and the bot never act together. */
+  readonly strategyIdle?: () => boolean;
+}
+
+/** One copied OPEN on the follower page: identical units, TP and SL to the leader row. */
+export interface CopyOpenRequest {
+  readonly copyId: string;
+  readonly side: EntryRequest["side"];
+  readonly volume: number;
+  readonly tp: number | null;
+  readonly sl: number | null;
+}
+
+/** One copied CLOSE on the follower page: the follower's own row (side, volume, entry price). */
+export interface CopyCloseRequest {
+  readonly copyId: string;
+  readonly side: EntryRequest["side"];
+  readonly volume: number;
+  readonly entryPrice: number;
+}
+
+export interface CopyActuationResult extends ActuationResult {
+  /** Hi-res wall ms of the click (SENT only). */
+  readonly clickMs: number | null;
 }
 
 export const DOM_ACTUATOR_ID = "dom-demo-1.0";
@@ -75,6 +115,8 @@ export class DomPageActuator implements PageActuator {
   readonly id = DOM_ACTUATOR_ID;
   private readonly sentEntries = new Set<string>();
   private readonly sentCloses = new Set<string>();
+  private readonly sentCopyOpens = new Set<string>();
+  private readonly sentCopyCloses = new Set<string>();
   /** Number of clicks fired (diagnostics/tests). */
   clicks = 0;
 
@@ -141,19 +183,24 @@ export class DomPageActuator implements PageActuator {
     return { el };
   }
 
-  /** Writes a number into a calibrated SITE input the way a user edit would be seen by the page (PRICE_LEVELS mode only). */
-  private writeInput(field: "tpInput" | "slInput", value: number): Check {
+  /**
+   * Writes a number (or clears, value null) into a calibrated SITE input the way a user edit would be seen by
+   * the page, then reads it back. Used for «حد سود»/«حد ضرر» (PRICE_LEVELS mode) and, 1.3 copier only, «حجم».
+   */
+  private writeInput(field: "volumeInput" | "tpInput" | "slInput", value: number | null): Check {
     const fp = this.d.controls()[field];
     if (validateControl(this.d.doc, field, fp) !== "OK" || !fp) return no(`${field} معتبر نیست`);
     const el = this.d.doc.querySelector(fp.selector);
     if (!el || el.tagName !== "INPUT" || isExtensionOwned(el) || !inOrderCard(this.d.doc, el)) return no(`${field} خارج از کارت «ثبت سفارش»`);
     const input = el as HTMLInputElement;
+    if (input.readOnly || input.disabled) return no(`${field}: فقط‌خواندنی/غیرفعال — نوشتن ممکن نیست`);
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input) as object, "value")?.set;
     if (!setter) return no(`${field}: امکان نوشتن نیست`);
-    setter.call(input, String(value));
+    setter.call(input, value === null ? "" : String(value));
     const WinEvent = (this.d.win as Window & typeof globalThis).Event;
     input.dispatchEvent(new WinEvent("input", { bubbles: true }));
     input.dispatchEvent(new WinEvent("change", { bubbles: true }));
+    if (value === null) return norm(input.value) === "" ? ok : no(`${field}: پاک نشد («${norm(input.value).slice(0, 20)}»)`);
     const back = readVolume(this.d.doc, fp, field);
     if (back === null || Math.abs(back - value) > 1e-9) return no(`${field}: بازخوانی ${back ?? "نامشخص"} ≠ ${value}`);
     return ok;
@@ -233,5 +280,93 @@ export class DomPageActuator implements PageActuator {
     this.fire(el);
     this.d.log("info", "ACTUATE_CLOSE_SENT", `یک کلیک «بستن معامله» در ردیف ${req.side === "BUY" ? "خرید" : "فروش"} حجم ${req.volume} ارسال شد (${key}). بسته‌شدن فقط با مسدود = ۰ تأیید می‌شود.`, { candidates: r.candidates });
     return { status: "SENT", detail: "clicked trade-row close once" };
+  }
+
+  // ───────────────────────────── 1.3 TRADE COPIER (follower) ─────────────────────────────
+
+  copierLock(): CopierLockStatus {
+    return this.d.copierLock ? this.d.copierLock() : demoCopierLock({ record: compiledPermissionRecord(), e2eFixtureUnlock: compiledE2eFixtureUnlock(), fixtureMarkerPresent: hasFixtureMarker(this.d.doc), nowUtcMs: this.d.now() });
+  }
+
+  /** Static blockers of the copier follower. Non-empty ⇒ the follower cannot be armed and nothing is clicked. */
+  copierReadiness(): string[] {
+    const r: string[] = [];
+    const lock = this.copierLock();
+    if (!lock.unlocked) r.push(...lock.reasonsFa);
+    if (!isTradeCloseCalibration(this.d.tradeClose())) r.push("دکمهٔ «بستن معامله» در ردیف «معاملات باز» حساب دوم کالیبره نشده (بدون راه خروج، کپی ممنوع است)");
+    const c = this.d.controls();
+    if (!c.buyButton || !c.sellButton) r.push("دکمه‌های خرید/فروش حساب دوم کالیبره نشده‌اند");
+    if (!c.volumeInput) r.push("ورودی «حجم» حساب دوم کالیبره نشده است");
+    if (!c.tpInput || !c.slInput) r.push("ورودی‌های «حد سود» و «حد ضرر» حساب دوم کالیبره نشده‌اند (برای پرکردن یا خالی‌بودن آن‌ها لازم است)");
+    return r;
+  }
+
+  private copierCheck(): Check {
+    const r = this.copierReadiness();
+    if (r.length) return no(r.join("؛ "));
+    return this.pageCheck();
+  }
+
+  private copyRefuse(kind: "OPEN" | "CLOSE", why: string, data?: Readonly<Record<string, unknown>>): CopyActuationResult {
+    this.d.log("warn", kind === "OPEN" ? "COPY_OPEN_REFUSED" : "COPY_CLOSE_REFUSED", `کپی: هیچ کلیکی انجام نشد: ${why}`, data);
+    return { status: "NOT_SENT", detail: why, clickMs: null };
+  }
+
+  /**
+   * Follower OPEN: type the leader's exact units into «حجم», fill «حد سود»/«حد ضرر» identically (or verify
+   * empty), re-read everything, then ONE click on «خرید»/«فروش». Never twice for the same copy id; no retry.
+   */
+  async requestCopyOpen(req: CopyOpenRequest, hiResNow: () => number): Promise<CopyActuationResult> {
+    const c = this.copierCheck();
+    if (!c.ok) return this.copyRefuse("OPEN", c.why);
+    if (this.sentCopyOpens.has(req.copyId)) {
+      this.d.log("error", "COPY_DUPLICATE", `درخواست دوم بازکردن کپی ${req.copyId} کلیک نشد.`);
+      return { status: "UNKNOWN", detail: "duplicate copy open — never clicked twice", clickMs: null };
+    }
+    if (this.d.strategyIdle && !this.d.strategyIdle()) return this.copyRefuse("OPEN", "ربات تأخیر در همین صفحه فعال است");
+    if (!Number.isInteger(req.volume) || req.volume <= 0) return this.copyRefuse("OPEN", `حجم ${req.volume} عدد صحیح مثبت نیست`);
+    if ((req.tp !== null || req.sl !== null) && !(this.d.copierTpSlConfirmed?.() === true)) return this.copyRefuse("OPEN", "معنای ورودی‌های «حد سود/حد ضرر» (سطح قیمت) توسط مالک تأیید نشده — کپی حد سود/ضرر ممکن نیست");
+    const tab = readOrderCard(this.d.doc).tab;
+    if (tab !== "QUICK") return this.copyRefuse("OPEN", `زبانهٔ «ثبت سفارش» «سریع» نیست (${tab})`);
+    const pt = readPortfolioType(this.d.doc);
+    if (pt !== "UNIT") return this.copyRefuse("OPEN", `«نوع پرتفو» «یک واحدی» نیست (${pt})`);
+    const btn = this.sideButton(req.side);
+    if ("why" in btn) return this.copyRefuse("OPEN", btn.why);
+    for (const [f, v] of [["volumeInput", req.volume], ["tpInput", req.tp], ["slInput", req.sl]] as const) {
+      const w = this.writeInput(f, v);
+      if (!w.ok) return this.copyRefuse("OPEN", w.why);
+    }
+    // Independent re-read of the units right before the click (a site stepper may clamp or round).
+    const vol = readVolume(this.d.doc, this.d.controls().volumeInput);
+    if (vol === null || Math.abs(vol - req.volume) > 1e-9) return this.copyRefuse("OPEN", `حجم صفحه ${vol ?? "نامشخص"} ≠ حجم حساب اصلی ${req.volume}`);
+    const last = this.pageCheck();
+    if (!last.ok) return this.copyRefuse("OPEN", last.why);
+    if (denyReason(btn.el) !== null || !btn.el.isConnected) return this.copyRefuse("OPEN", "عنصر هدف تغییر کرد");
+    this.sentCopyOpens.add(req.copyId);
+    const clickMs = hiResNow();
+    this.fire(btn.el);
+    this.d.log("info", "COPY_OPEN_SENT", `کپی: یک کلیک «${SIDE_TEXT[req.side]}» حجم ${req.volume} حد سود ${req.tp ?? "-"} حد ضرر ${req.sl ?? "-"} (${req.copyId}). تأیید فقط با افزایش «پرتفوی مسدود».`);
+    return { status: "SENT", detail: `copy: clicked ${req.side} once`, clickMs };
+  }
+
+  /** Follower CLOSE: ONE click on «بستن معامله» in the follower's own row (side + volume + entry price). */
+  async requestCopyClose(req: CopyCloseRequest, hiResNow: () => number): Promise<CopyActuationResult> {
+    const c = this.copierCheck();
+    if (!c.ok) return this.copyRefuse("CLOSE", c.why);
+    if (this.sentCopyCloses.has(req.copyId)) {
+      this.d.log("error", "COPY_DUPLICATE", `درخواست دوم بستن کپی ${req.copyId} کلیک نشد.`);
+      return { status: "UNKNOWN", detail: "duplicate copy close — never clicked twice", clickMs: null };
+    }
+    const r = resolveTradeClose(this.d.doc, this.d.tradeClose(), { side: req.side, volume: req.volume, entryPrice: req.entryPrice });
+    if (!r.ok) return this.copyRefuse("CLOSE", `ردیف کپی پیدا نشد: ${TRADE_CLOSE_STATUS_FA[r.status]}`, { candidates: r.candidates });
+    const el = r.el as HTMLElement;
+    const last = this.pageCheck();
+    if (!last.ok) return this.copyRefuse("CLOSE", last.why);
+    if (denyReason(el) !== null || !el.isConnected || isExtensionOwned(el)) return this.copyRefuse("CLOSE", "عنصر هدف تغییر کرد");
+    this.sentCopyCloses.add(req.copyId);
+    const clickMs = hiResNow();
+    this.fire(el);
+    this.d.log("info", "COPY_CLOSE_SENT", `کپی: یک کلیک «بستن معامله» در ردیف ${SIDE_TEXT[req.side]} حجم ${req.volume} قیمت ورود ${req.entryPrice} (${req.copyId}).`, { candidates: r.candidates });
+    return { status: "SENT", detail: "copy: clicked trade-row close once", clickMs };
   }
 }

@@ -82,10 +82,29 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
     expect(body(act, /private fire\(/)).toMatch(/el\.click\(\)/);
     expect(act.replace(body(act, /private fire\(/), "")).not.toMatch(/\.click\s*\(/);
   });
-  it("fire() is called exactly twice: once in requestEntry, once in requestClose", () => {
-    expect(act.match(/this\.fire\(/g)).toHaveLength(2);
+  it("fire() is called exactly four times: once each in requestEntry, requestClose and (1.3 copier) requestCopyOpen, requestCopyClose", () => {
+    expect(act.match(/this\.fire\(/g)).toHaveLength(4);
     expect(body(act, /async requestEntry\(/).match(/this\.fire\(/g)).toHaveLength(1);
     expect(body(act, /async requestClose\(/).match(/this\.fire\(/g)).toHaveLength(1);
+    expect(body(act, /async requestCopyOpen\(/).match(/this\.fire\(/g)).toHaveLength(1);
+    expect(body(act, /async requestCopyClose\(/).match(/this\.fire\(/g)).toHaveLength(1);
+  });
+  it("1.3 requestCopyOpen: copier lock+readiness+page → one click per copy id → strategy idle → TP/SL meaning confirmed → سریع → یک واحدی → element → write units/TP/SL with read-back → independent units re-read → last page check + denylist → one click, in that order", () => {
+    const b = body(act, /async requestCopyOpen\(/);
+    const order = ["this.copierCheck()", "this.sentCopyOpens.has(", "this.d.strategyIdle", "copierTpSlConfirmed", 'tab !== "QUICK"', 'pt !== "UNIT"', "this.sideButton(", "this.writeInput(", "readVolume(", "const last = this.pageCheck()", "denyReason(btn.el)", "this.sentCopyOpens.add(", "this.fire("];
+    const idx = order.map((t) => b.indexOf(t));
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect([...idx].sort((x, y) => x - y)).toEqual(idx);
+    expect(b).not.toMatch(/for\s*\(\s*let\s+attempt|while\s*\(/); // no retry loop
+  });
+  it("1.3 requestCopyClose: copier check → one click per copy id → row re-identified by side+volume+entry price → last page check + denylist → one click, in that order", () => {
+    const b = body(act, /async requestCopyClose\(/);
+    const order = ["this.copierCheck()", "this.sentCopyCloses.has(", "resolveTradeClose(", "const last = this.pageCheck()", "denyReason(el)", "this.sentCopyCloses.add(", "this.fire("];
+    const idx = order.map((t) => b.indexOf(t));
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect([...idx].sort((x, y) => x - y)).toEqual(idx);
+    expect(body(act, /private copierCheck\(/)).toMatch(/this\.copierReadiness\(\)[\s\S]*this\.pageCheck\(\)/);
+    expect(body(act, /copierReadiness\(\): string\[\]/)).toMatch(/this\.copierLock\(\)[\s\S]*isTradeCloseCalibration/);
   });
   it("requestEntry: common check → machine/armed/emergency → FRESH 10-condition gate → page volume → element → last page check + denylist → one click, in that order", () => {
     const b = body(act, /async requestEntry\(/);
@@ -110,14 +129,18 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
     expect(rd).toMatch(/ownerPermissionDeclared !== true/);
     expect(rd).toMatch(/isTradeCloseCalibration\(this\.d\.tradeClose\(\)\)/);
   });
-  it("dispatchEvent / value setter only inside writeInput, which only runs in PRICE_LEVELS mode after the fresh gate", () => {
+  it("dispatchEvent / value setter only inside writeInput, which runs only in PRICE_LEVELS mode after the fresh gate, or (1.3) in requestCopyOpen after the copier checks", () => {
     const w = body(act, /private writeInput\(/);
     expect(act.match(/dispatchEvent\(/g)).toHaveLength(2);
     expect(w.match(/dispatchEvent\(/g)).toHaveLength(2);
-    expect(act.match(/this\.writeInput\(/g)).toHaveLength(1);
+    expect(act.match(/this\.writeInput\(/g)).toHaveLength(2);
     const b = body(act, /async requestEntry\(/);
+    expect(b.match(/this\.writeInput\(/g)).toHaveLength(1);
     expect(b.indexOf("this.writeInput(")).toBeGreaterThan(b.indexOf("this.d.freshEntryGate("));
     expect(b).toMatch(/pageTpSlMode === "PRICE_LEVELS"\)[\s\S]*this\.writeInput\(/);
+    const c = body(act, /async requestCopyOpen\(/);
+    expect(c.match(/this\.writeInput\(/g)).toHaveLength(1);
+    expect(c.indexOf("this.writeInput(")).toBeGreaterThan(c.indexOf("this.copierCheck()"));
   });
   it("the row-resolving function (returns an Element) is used only by the executor", () => {
     const users = SRC.filter((f) => /resolveTradeClose\b/.test(strip(readFileSync(f, "utf8")))).map(rel).sort();

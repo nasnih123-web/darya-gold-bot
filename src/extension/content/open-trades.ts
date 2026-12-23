@@ -234,6 +234,13 @@ export interface RowFacts {
   readonly text: string;
 }
 
+function rowPrice(row: Element, header: readonly string[]): number | null {
+  const i = header.indexOf("قیمت");
+  if (i < 0) return null;
+  const p = parseDisplayedNumber(cells(row)[i]?.textContent ?? null);
+  return p.ok ? p.value : null;
+}
+
 /** Side and volume of a data row from the «نوع» / «مقدار» columns. */
 export function rowFacts(row: Element, header: readonly string[]): RowFacts {
   const iType = header.indexOf("نوع");
@@ -284,7 +291,7 @@ export type TradeCloseResolution =
  * path with the calibrated tag/text, not on the denylist, enabled. Every candidate row and its
  * rejection reason is returned for the error report. Imported only by the click executor.
  */
-export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | undefined | null, want: { side: Side; volume: number }): TradeCloseResolution {
+export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | undefined | null, want: { side: Side; volume: number; entryPrice?: number }): TradeCloseResolution {
   const candidates: CloseCandidate[] = [];
   if (!cal || !isTradeCloseCalibration(cal)) return { ok: false, status: "NOT_CALIBRATED", candidates };
   const tables = openTradesTables(doc).filter((t) => t.selected !== false && !(t.selected === null && t.otherSelected));
@@ -304,6 +311,7 @@ export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | un
     if (portfolioBetween(row, t.scope)) rejected = "IN_PORTFOLIO_CARD";
     else if (f.side !== want.side) rejected = `side ${f.side ?? "?"} ≠ ${want.side}`;
     else if (f.volume === null || Math.abs(f.volume - want.volume) > 1e-9) rejected = `volume ${f.volume ?? "?"} ≠ ${want.volume}`;
+    else if (want.entryPrice !== undefined && rowPrice(row, header) !== want.entryPrice) rejected = `price ${rowPrice(row, header) ?? "?"} ≠ ${want.entryPrice}`;
     else {
       const b = follow(row, cal.pathInRow);
       if (!b) rejected = "BUTTON_MISSING";
@@ -317,11 +325,13 @@ export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | un
     candidates.push({ row: f.text, side: f.side, volume: f.volume, rejected });
   }
   if (matches.length === 0) {
-    const only = candidates.filter((c) => c.rejected && !/^side|^volume/.test(c.rejected));
+    const only = candidates.filter((c) => c.rejected && !/^side|^volume|^price/.test(c.rejected));
     const st: TradeCloseStatus = only.length === 1 && only[0]?.rejected ? ((only[0].rejected.split(" ")[0] as TradeCloseStatus) in TRADE_CLOSE_STATUS_FA ? (only[0].rejected.split(" ")[0] as TradeCloseStatus) : "NO_MATCHING_ROW") : "NO_MATCHING_ROW";
     return { ok: false, status: st, candidates };
   }
-  if (matches.length > 1) return { ok: false, status: "AMBIGUOUS_ROW", candidates };
+  // 1.3 copier: rows with the SAME side, volume AND entry price are economically identical, so the first one
+  // is as good as any other. Without an entry price (latency-bot path) several matches stay AMBIGUOUS.
+  if (matches.length > 1 && want.entryPrice === undefined) return { ok: false, status: "AMBIGUOUS_ROW", candidates };
   return { ok: true, el: matches[0] as Element, candidates };
 }
 
@@ -336,4 +346,60 @@ export function openTradesEmpty(doc: Document): boolean | null {
 
 export function tradeCloseCalibrationStatus(cal: TradeCloseCalibration | undefined | null): TradeCloseStatus {
   return cal && isTradeCloseCalibration(cal) ? "OK" : "NOT_CALIBRATED";
+}
+
+// ───────────────────────────── 1.3 TRADE COPIER: read-only row facts ─────────────────────────────
+
+/** One «معاملات باز» row as shown (read-only facts; never an Element). */
+export interface OpenTradeRowRead {
+  readonly side: Side;
+  readonly volume: number;
+  readonly price: number | null;
+  readonly timeText: string;
+  readonly tp: number | null;
+  readonly sl: number | null;
+}
+
+export interface OpenTradesRead {
+  readonly readable: boolean;
+  readonly problemFa: string | null;
+  readonly rows: readonly OpenTradeRowRead[];
+}
+
+const DASH = /^[-–—_]*$/;
+
+/** «حد سود»/«حد ضرر» cell: "-" (or empty) ⇒ null (not set); a number ⇒ that number; anything else ⇒ undefined (unreadable). */
+function optNumber(cell: Element | undefined): number | null | undefined {
+  const t = norm(cell?.textContent);
+  if (DASH.test(t)) return null;
+  const p = parseDisplayedNumber(t);
+  return p.ok ? p.value : undefined;
+}
+
+/**
+ * Reads every row of the selected «معاملات باز» table (copier leader + follower bookkeeping). Read-only:
+ * returns facts, never elements. Unreadable (tab not shown, header missing, a cell that does not parse) ⇒
+ * readable=false with the reason — callers must not guess.
+ */
+export function readOpenTradeRows(doc: Document): OpenTradesRead {
+  const no = (problemFa: string): OpenTradesRead => ({ readable: false, problemFa, rows: [] });
+  const tables = openTradesTables(doc).filter((t) => t.selected !== false && !(t.selected === null && t.otherSelected));
+  if (tables.length === 0) return no("جدول «معاملات باز» نمایش داده نمی‌شود (زبانهٔ «معاملات باز» را باز نگه دارید)");
+  if (tables.length > 1) return no("بیش از یک جدول «معاملات باز»");
+  const t = tables[0] as OpenTradesTable;
+  const header = headerTexts(t.table);
+  const idx = (h: string) => header.indexOf(h);
+  for (const h of ["نوع", "مقدار", "قیمت", "زمان", "حد سود", "حد ضرر"]) if (idx(h) < 0) return no(`ستون «${h}» در سرستون نیست`);
+  const rows: OpenTradeRowRead[] = [];
+  for (const r of dataRows(t.table)) {
+    const cs = cells(r);
+    const f = rowFacts(r, header);
+    if (f.side === null || f.volume === null) return no("نوع یا مقدار یک ردیف خوانده نشد");
+    const pr = parseDisplayedNumber(cs[idx("قیمت")]?.textContent ?? null);
+    const tp = optNumber(cs[idx("حد سود")]);
+    const sl = optNumber(cs[idx("حد ضرر")]);
+    if (tp === undefined || sl === undefined) return no("حد سود/ضرر یک ردیف قابل خواندن نیست");
+    rows.push({ side: f.side, volume: f.volume, price: pr.ok ? pr.value : null, timeText: norm(cs[idx("زمان")]?.textContent).slice(0, 40), tp, sl });
+  }
+  return { readable: true, problemFa: null, rows };
 }
