@@ -13,6 +13,7 @@ import { estimateLag, DEFAULT_LAG_CONFIG } from "../../core/latency/lag";
 import { decomposeDelays } from "../../core/latency/delays";
 import { toCsv, isoUtc } from "../../core/export/export";
 import { renderLiveOunce, renderSources } from "./sources";
+import { renderSites } from "./sites";
 import type { Request, Response } from "../messages";
 
 const $ = (id: string) => document.getElementById(id);
@@ -119,3 +120,6 @@ if (live) {
   void tick();
   setInterval(() => void tick(), 1000);
 }
+
+const sitesRoot = $("sites");
+if (sitesRoot) void renderSites(sitesRoot).catch((e: unknown) => { sitesRoot.textContent = `خطا: ${String(e)}`; });

@@ -17,6 +17,8 @@ if (existsSync(PERMISSION_FILE)) {
 const define = { __DG_PERMISSION_RECORD__: JSON.stringify(permission), __DG_E2E_FIXTURE_UNLOCK__: "false" };
 const common = { define, bundle: true, minify: false, sourcemap: false, target: "chrome116", legalComments: "none", logLevel: "info" };
 await build({ ...common, entryPoints: ["src/extension/content/main.ts"], outfile: "dist/content.js", format: "iife" });
+// 1.2: generic-site observer (owner-added sites, injected at runtime per granted origin). No click code.
+await build({ ...common, entryPoints: ["src/extension/generic/generic-main.ts"], outfile: "dist/generic-content.js", format: "iife" });
 await build({ ...common, entryPoints: ["src/extension/background/service-worker.ts"], outfile: "dist/background.js", format: "esm" });
 await build({ ...common, entryPoints: ["src/extension/popup/popup.ts"], outfile: "dist/popup.js", format: "iife" });
 cpSync("src/extension/static/manifest.json", "dist/manifest.json");

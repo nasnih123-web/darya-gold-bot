@@ -59,7 +59,7 @@ describe("1.2 FeedHub sources", () => {
 
 describe("1.2 popup access to the service worker", () => {
   it("extension pages may only make read-only status requests", async () => {
-    expect([...EXTENSION_PAGE_REQUESTS]).toEqual(["GET_FEEDS"]);
+    expect([...EXTENSION_PAGE_REQUESTS]).toEqual(["GET_FEEDS", "PAPER_LIST"]);
     const factory = new IDBFactory();
     const kv = new TypedStore(new MemoryBackend());
     const feeds = new FeedHub({ kv, ws: () => { throw new Error("no ws"); }, record: async () => undefined });

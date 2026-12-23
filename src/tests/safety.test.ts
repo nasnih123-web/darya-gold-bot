@@ -207,7 +207,10 @@ describe("execution only through the PageActuator boundary", () => {
 describe("manifest safety", () => {
   it("MV3, minimal permissions, exact domain", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.permissions).toEqual(["storage"]);
+    // 1.2: scripting + activeTab to inject the observation-only generic script into owner-added sites;
+    // their host permission is OPTIONAL and requested per origin at runtime (never <all_urls> at install).
+    expect(manifest.permissions).toEqual(["storage", "scripting", "activeTab"]);
+    expect(manifest.optional_host_permissions).toEqual(["https://*/*"]);
     // 1.1: + the two REST hosts used ONLY for one snapshot after a WebSocket (re)connection (never polling).
     expect(manifest.host_permissions).toEqual(["https://api.gold-api.com/*", "https://api.goldprice.dev/*", "https://api.tiingo.com/*", "https://www.okx.com/*", "https://talasanj.info/*"]);
     expect(manifest.content_scripts).toHaveLength(1);

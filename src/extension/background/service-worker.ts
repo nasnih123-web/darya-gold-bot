@@ -9,6 +9,9 @@ import { ChromeStorageBackend, TypedStore } from "../../storage/kv";
 import { HistoryDb } from "../../storage/history-db";
 import { FEED_KEYS, FeedHub } from "./feeds";
 import type { WsLike } from "../../core/market-data/providers/provider-interface";
+import { reconcileGenericScripts } from "./site-scripts";
+import { SITES_KEYS } from "../../sites/registry";
+import { isGenericSiteConfig, type GenericSiteConfig } from "../../sites/generic-adapter";
 
 const kv = new TypedStore(new ChromeStorageBackend());
 let dbp: Promise<HistoryDb> | null = null;
@@ -71,3 +74,22 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
   void handle(msg, sender.url ?? sender.tab?.url).then(sendResponse);
   return true; // async response
 });
+
+// 1.2: owner-added generic sites — keep the observation-only script registered exactly for the sites the
+// owner added AND whose origin permission the owner granted (runtime, per origin).
+async function reconcileSites(): Promise<void> {
+  const sites = (await kv.read(SITES_KEYS.sites, (x: unknown): x is GenericSiteConfig[] => Array.isArray(x) && x.every(isGenericSiteConfig))) ?? [];
+  await reconcileGenericScripts(sites, {
+    getRegistered: () => chrome.scripting.getRegisteredContentScripts(),
+    register: (s) => chrome.scripting.registerContentScripts(s),
+    unregister: (ids) => chrome.scripting.unregisterContentScripts({ ids }),
+    hasPermission: (origin) => chrome.permissions.contains({ origins: [`${origin}/*`] }),
+  });
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && SITES_KEYS.sites in changes) void reconcileSites().catch(() => undefined);
+});
+chrome.permissions.onAdded.addListener(() => void reconcileSites().catch(() => undefined));
+chrome.permissions.onRemoved.addListener(() => void reconcileSites().catch(() => undefined));
+chrome.runtime.onStartup.addListener(() => void reconcileSites().catch(() => undefined));
+chrome.runtime.onInstalled.addListener(() => void reconcileSites().catch(() => undefined));

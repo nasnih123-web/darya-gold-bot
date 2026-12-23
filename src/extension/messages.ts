@@ -11,6 +11,26 @@ import type { ExecDoc } from "../storage/exec-repo";
 import type { CasResult } from "../storage/history-db";
 import type { TradeRecord } from "../core/execution/trade-record";
 import type { FeedsPublicStatus } from "./background/feeds";
+import type { GenericSiteConfig } from "../sites/generic-adapter";
+import type { DelayDecomposition } from "../core/latency/delays";
+import type { GenericDecision } from "../core/strategy/generic-signal";
+import type { Expectancy, PaperTrade } from "../core/strategy/paper";
+import type { LagConfidence, LagFlag } from "../core/latency/lag";
+
+/** 1.2: observation-only analysis of a generic (owner-calibrated) site. */
+export interface SiteAnalysis {
+  readonly siteId: string;
+  readonly computedAtUtcMs: number;
+  readonly dataSource: "REAL_LOGGED";
+  readonly siteRows: number;
+  readonly ounceRows: number;
+  readonly xauSourceId: string | null;
+  readonly lag: { readonly lagSec: number | null; readonly intervalSec: readonly [number, number] | null; readonly validEvents: number; readonly confidence: LagConfidence; readonly flags: readonly LagFlag[]; readonly reasonsFa: readonly string[]; readonly betaUnitsPerUsd: number | null };
+  readonly delays: DelayDecomposition;
+  readonly decision: GenericDecision;
+  readonly paper: { readonly open: PaperTrade | null; readonly lastClosed: PaperTrade | null; readonly expectancy: Expectancy };
+  readonly ounce: { readonly price: number | null; readonly liveLabel: boolean; readonly ageMs: number | null; readonly source: string | null; readonly blocksFa: readonly string[] };
+}
 
 export type Request =
   | { readonly type: "GET_OUNCE" }
@@ -23,7 +43,13 @@ export type Request =
   | { readonly type: "EXEC_LOAD" }
   | { readonly type: "EXEC_SAVE"; readonly doc: ExecDoc }
   | { readonly type: "TRADE_PUT"; readonly trade: TradeRecord }
-  | { readonly type: "TRADES_LIST" };
+  | { readonly type: "TRADES_LIST" }
+  // 1.2 generic sites (content script of an owner-added site; the site is derived from the SENDER URL)
+  | { readonly type: "SITE_CONFIG" }
+  | { readonly type: "SITE_RECORD"; readonly sample: { readonly tsUtcMs: number; readonly price: number; readonly selector: string; readonly seq: number } }
+  | { readonly type: "SITE_ANALYSIS"; readonly spread: number | null }
+  // 1.2 extension pages (popup): read-only lists
+  | { readonly type: "PAPER_LIST" };
 
 export interface ChartData {
   readonly xau: readonly (readonly [number, number])[];
@@ -47,6 +73,9 @@ export type Response =
   | { readonly ok: true; readonly exec: ExecDoc | null }
   | { readonly ok: true; readonly cas: CasResult }
   | { readonly ok: true; readonly trades: readonly TradeRecord[] }
+  | { readonly ok: true; readonly site: GenericSiteConfig }
+  | { readonly ok: true; readonly siteAnalysis: SiteAnalysis }
+  | { readonly ok: true; readonly paper: readonly PaperTrade[] }
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
 
@@ -64,6 +93,10 @@ export function isRequest(x: unknown): x is Request {
     t === "EXEC_LOAD" ||
     t === "EXEC_SAVE" ||
     t === "TRADE_PUT" ||
-    t === "TRADES_LIST"
+    t === "TRADES_LIST" ||
+    t === "SITE_CONFIG" ||
+    t === "SITE_RECORD" ||
+    t === "SITE_ANALYSIS" ||
+    t === "PAPER_LIST"
   );
 }

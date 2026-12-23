@@ -7,7 +7,12 @@
   "description": "DaryaGold DEMO mazaneh market only: logging, lag analysis, dry run (default), risk limits, page-confirmed demo state machine; operational clicking locked at build level without a recorded written permission. No credentials, no real-market functionality.",
   "minimum_chrome_version": "116",
   "permissions": [
-    "storage"
+    "storage",
+    "scripting",
+    "activeTab"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
   ],
   "host_permissions": [
     "https://api.gold-api.com/*",
