@@ -82,6 +82,25 @@ describe("read-only phase: no trading path in shipped source", () => {
   });
 });
 
+describe("Phase 6: execution only through the PageActuator boundary, Noop in production", () => {
+  it("the only PageActuator implementation outside src/tests is NoopActuator", () => {
+    const impl = SRC.filter((f) => /implements\s+PageActuator/.test(strip(readFileSync(f, "utf8"))));
+    expect(impl.map((f) => f.replace(/\\/g, "/"))).toEqual(["src/core/execution/actuator.ts"]);
+    const code = strip(readFileSync("src/core/execution/actuator.ts", "utf8"));
+    expect(code.match(/class \w+ implements PageActuator/g)).toEqual(["class NoopActuator implements PageActuator"]);
+    expect(code).toMatch(/readonly canAct = false/);
+  });
+  it("production code never imports test fixtures", () => {
+    for (const f of SRC) expect(strip(readFileSync(f, "utf8"))).not.toMatch(/from\s+["'][^"']*tests\//);
+  });
+  it("trade engine, gate and state machine are DOM-free", () => {
+    for (const f of ["engine.ts", "gate.ts", "state.ts", "doc.ts", "doc-store.ts", "actuator.ts", "trade-record.ts"]) {
+      const code = strip(readFileSync(`src/core/execution/${f}`, "utf8"));
+      expect(code).not.toMatch(/\bdocument\b|querySelector|HTMLElement|\bwindow\./);
+    }
+  });
+});
+
 describe("manifest safety", () => {
   it("MV3, minimal permissions, exact domain", () => {
     expect(manifest.manifest_version).toBe(3);
