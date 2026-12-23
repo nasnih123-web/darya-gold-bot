@@ -200,6 +200,8 @@ export class Panel {
   private root: ShadowRoot | null = null;
   private body: HTMLElement | null = null;
   private lastView: PanelView | null = null;
+  private pending = false;
+  private focusHooked = false;
 
   constructor(
     private readonly doc: Document,
@@ -441,7 +443,32 @@ export class Panel {
     const d = this.doc;
     const b = this.body;
     if (!b) return;
+    // While the user is typing in a panel field (settings, «دمو» acknowledgement), do not rebuild:
+    // the periodic render would wipe what they typed. The pending view is drawn on focus-out.
+    const ae = this.root?.activeElement ?? null;
+    if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && b.contains(ae)) {
+      this.pending = true;
+      if (!this.focusHooked) {
+        this.focusHooked = true;
+        b.addEventListener("focusout", () => {
+          setTimeout(() => {
+            if (this.pending && this.lastView) {
+              this.pending = false;
+              this.render(this.lastView);
+            }
+          }, 0);
+        });
+      }
+      return;
+    }
+    this.pending = false;
+    // Keep the open/closed state of collapsible sections across renders.
+    const key = (t: string | null) => (t ?? "").split(/[:：]/)[0]?.trim() ?? "";
+    const openKeys = new Set(Array.from(b.querySelectorAll("details[open] > summary")).map((x) => key(x.textContent)));
     b.replaceChildren();
+    queueMicrotask(() => {
+      for (const sm of Array.from(b.querySelectorAll("details > summary"))) if (openKeys.has(key(sm.textContent))) sm.parentElement?.setAttribute("open", "");
+    });
 
     const head = el(d, "div", "head");
     head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.0.0-rc"));
