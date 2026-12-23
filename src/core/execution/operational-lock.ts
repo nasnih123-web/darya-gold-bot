@@ -36,7 +36,13 @@ export interface WrittenPermissionRecord {
   readonly issuedOn: string;
   /** Ticket / letter / message reference given by the issuer. */
   readonly reference: string;
-  readonly scope: { readonly url: typeof DEMO_SCOPE_URL; readonly demoOnly: true; readonly automatedClicks: true };
+  readonly scope: {
+    readonly url: typeof DEMO_SCOPE_URL;
+    readonly demoOnly: true;
+    readonly automatedClicks: true;
+    /** 1.3: required by the TRADE COPIER (copying between the owner's two accounts), see core/copier/copier-lock.ts. */
+    readonly copyTradingOwnAccounts?: true;
+  };
   /** SHA-256 (64 hex) of the owner's private copy of the document (the document is NOT committed). */
   readonly documentSha256: string;
   readonly recordedBy: string;
