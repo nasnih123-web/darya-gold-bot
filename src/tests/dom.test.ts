@@ -1,0 +1,301 @@
+// DOM-level unit tests in jsdom. Pages are FIXTURE HTML (see fixtures/demo-page.ts).
+import "fake-indexeddb/auto";
+import { JSDOM } from "jsdom";
+import { verifyDemo } from "../extension/content/demo-verify";
+import { EXT_HOST_ID, EXT_OWNED_ATTR, readAccount, readField, selectorFor } from "../extension/content/page-reader";
+import { PriceWatcher } from "../extension/content/price-watcher";
+import { ContentApp } from "../extension/content/app";
+import { KEYS, MemoryBackend, TypedStore } from "../storage/kv";
+import type { Request, Response } from "../extension/messages";
+import type { MazanehSample } from "../core/market-data/types";
+import type { Scheduler } from "../core/market-data/dedupe";
+import { FIXTURE_CALIBRATION, FIXTURE_DEMO_PAGE, FIXTURE_NO_DEMO_PAGE } from "./fixtures/demo-page";
+
+const DEMO_URL = "https://daryagold.com/market/demo/mazaneh";
+const page = (html = FIXTURE_DEMO_PAGE, url = DEMO_URL) => new JSDOM(html, { url });
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("verifyDemo", () => {
+  it("verifies a short site-owned demo label on the exact path", () => {
+    const d = page();
+    expect(verifyDemo(d.window.document, DEMO_URL)).toEqual({ verified: true, reason: "OK", evidence: "حساب دمو" });
+  });
+  it("fails on any other URL even if the demo label exists", () => {
+    const d = page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh");
+    expect(verifyDemo(d.window.document, "https://daryagold.com/market/mazaneh").reason).toBe("URL");
+  });
+  it("a long paragraph mentioning دمو does not count", () => {
+    const d = page(FIXTURE_NO_DEMO_PAGE);
+    expect(verifyDemo(d.window.document, DEMO_URL).verified).toBe(false);
+  });
+  it("demo text inside extension elements (panel, logs) never counts", () => {
+    const d = page(FIXTURE_NO_DEMO_PAGE);
+    const doc = d.window.document;
+    const host = doc.createElement("div");
+    host.id = EXT_HOST_ID;
+    host.innerHTML = "<span>دمو</span><span>حساب دمو</span>";
+    doc.body.appendChild(host);
+    const other = doc.createElement("span");
+    other.setAttribute(EXT_OWNED_ATTR, "x");
+    other.textContent = "دمو";
+    doc.body.appendChild(other);
+    expect(verifyDemo(doc, DEMO_URL).verified).toBe(false);
+    expect(verifyDemo(doc, DEMO_URL, `#${EXT_HOST_ID} span`).reason).toBe("CALIBRATED_IN_EXTENSION");
+  });
+  it("calibrated indicator must be unique, site-owned and contain دمو", () => {
+    const doc = page().window.document;
+    expect(verifyDemo(doc, DEMO_URL, ".acct-kind").verified).toBe(true);
+    expect(verifyDemo(doc, DEMO_URL, "#mazaneh-price").reason).toBe("CALIBRATED_NO_DEMO_TEXT");
+    expect(verifyDemo(doc, DEMO_URL, "b").reason).toBe("CALIBRATED_AMBIGUOUS");
+    expect(verifyDemo(doc, DEMO_URL, ".nope").reason).toBe("CALIBRATED_MISSING");
+  });
+});
+
+describe("readField / readAccount", () => {
+  it("reads calibrated values", () => {
+    const doc = page().window.document;
+    expect(readField(doc, FIXTURE_CALIBRATION.mazanehPrice)).toMatchObject({ status: "OK", value: 52737 });
+    const acc = readAccount(doc, FIXTURE_CALIBRATION);
+    expect(acc.totalBalance.value).toBe(999_000_000);
+    expect(acc.portfolioValue.value).toBe(1_000_000);
+    expect(acc.blockedAmount.value).toBe(0);
+    expect(acc.margin.value).toBe(2_300_000);
+  });
+  it("dash, missing, ambiguous, invalid selector, inside extension, uncalibrated", () => {
+    const doc = page().window.document;
+    doc.getElementById("mazaneh-price")!.textContent = "—";
+    expect(readField(doc, "#mazaneh-price").status).toBe("DASH");
+    expect(readField(doc, "#nope").status).toBe("MISSING");
+    expect(readField(doc, "b").status).toBe("AMBIGUOUS");
+    expect(readField(doc, "[[[").status).toBe("INVALID");
+    expect(readField(doc, undefined).status).toBe("NOT_CALIBRATED");
+    const host = doc.createElement("div");
+    host.id = EXT_HOST_ID;
+    host.innerHTML = '<span class="fake">۵۲٬۰۰۰</span>';
+    doc.body.appendChild(host);
+    expect(readField(doc, ".fake").status).toBe("INSIDE_EXTENSION");
+  });
+  it("reads input values and builds stable selectors", () => {
+    const doc = page().window.document;
+    const input = doc.querySelector("input")!;
+    expect(selectorFor(input)).toBe('input[name="volume"]');
+    expect(selectorFor(doc.getElementById("mazaneh-price")!)).toBe("#mazaneh-price");
+    expect(readField(doc, selectorFor(input))).toMatchObject({ status: "OK", value: 1 });
+  });
+});
+
+class ManualScheduler implements Scheduler {
+  t = 1_766_448_000_000;
+  q: Array<{ at: number; fn: () => void; id: number }> = [];
+  id = 0;
+  now = () => this.t;
+  setTimeout = (fn: () => void, ms: number) => {
+    this.q.push({ at: this.t + ms, fn, id: ++this.id });
+    return this.id;
+  };
+  clearTimeout = (h: unknown) => {
+    this.q = this.q.filter((x) => x.id !== h);
+  };
+  advance(ms: number) {
+    this.t += ms;
+    const due = this.q.filter((x) => x.at <= this.t);
+    this.q = this.q.filter((x) => x.at > this.t);
+    for (const x of due) x.fn();
+  }
+}
+
+describe("PriceWatcher (MutationObserver + throttle + dedupe)", () => {
+  it("records only real changes, throttles bursts, halts on dash", async () => {
+    const d = page();
+    const doc = d.window.document;
+    const s = new ManualScheduler();
+    const samples: MazanehSample[] = [];
+    const statuses: string[] = [];
+    const w = new PriceWatcher(doc, () => "#mazaneh-price", { onRead: (r) => statuses.push(r.status), onSample: (x) => samples.push(x) }, s, 250);
+    w.start();
+    s.advance(0);
+    expect(samples.map((x) => x.price)).toEqual([52737]);
+    const el = doc.getElementById("mazaneh-price")!;
+    for (let i = 0; i < 20; i++) el.textContent = "۵۲٬۷۳۷"; // same value repeated
+    await flush();
+    s.advance(300);
+    expect(samples.length).toBe(1);
+    el.textContent = "۵۲٬۷۴۰";
+    el.textContent = "۵۲٬۷۴۵";
+    await flush();
+    s.advance(300);
+    expect(samples.map((x) => x.price)).toEqual([52737, 52745]); // burst coalesced to latest
+    const readsBefore = statuses.length;
+    el.textContent = "—";
+    await flush();
+    s.advance(300);
+    expect(statuses.length).toBe(readsBefore + 1);
+    expect(statuses.at(-1)).toBe("DASH");
+    el.textContent = "۵۲٬۷۴۵";
+    await flush();
+    s.advance(300);
+    expect(samples.map((x) => x.price)).toEqual([52737, 52745, 52745]); // valid again after dash = new observation
+    w.stop();
+  });
+});
+
+function makeApp(dom: JSDOM, backend = new MemoryBackend(), sent: Request[] = []) {
+  const s = new ManualScheduler();
+  const send = async (req: Request): Promise<Response> => {
+    sent.push(req);
+    if (req.type === "GET_OUNCE") {
+      return {
+        ok: true,
+        ounce: {
+          quote: { sourceId: "FIXTURE", sourceName: "FIXTURE", price: 3607.02, kind: "DISPLAYED_INDICATIVE", bid: null, ask: null, updatedAtUtcMs: s.t - 5000, receivedAtUtcMs: s.t },
+          freshness: "FRESH",
+          fromCache: false,
+          newObservation: true,
+          lastError: null,
+          backoffUntilUtcMs: null,
+        },
+      };
+    }
+    return { ok: true };
+  };
+  const app = new ContentApp({ doc: dom.window.document, win: dom.window as unknown as Window, send, kv: new TypedStore(backend, s.now), sched: s, heartbeatMs: 60_000 });
+  return { app, s, backend, sent };
+}
+
+describe("ContentApp lifecycle", () => {
+  it("does nothing outside the exact path: no panel, no messages", async () => {
+    const dom = page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh");
+    const { app, sent } = makeApp(dom);
+    await app.init();
+    expect(dom.window.document.getElementById(EXT_HOST_ID)).toBeNull();
+    expect(sent.length).toBe(0);
+    await app.dispose();
+  });
+
+  it("injects exactly one panel on the demo path and re-mounts it after removal without duplicates", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    const { app } = makeApp(dom);
+    await app.init();
+    expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
+    app.panel.mount();
+    app.panel.mount();
+    expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
+    doc.getElementById(EXT_HOST_ID)!.remove();
+    await flush();
+    expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
+    // A stray duplicate host (e.g. from a second injected script) is removed.
+    const dup = doc.createElement("div");
+    dup.id = EXT_HOST_ID;
+    doc.body.appendChild(dup);
+    await flush();
+    expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
+    await app.dispose();
+  });
+
+  it("SPA route change away removes the panel and halts; coming back re-injects", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    const { app } = makeApp(dom, new MemoryBackend());
+    await app.init();
+    dom.window.history.pushState({}, "", "/market/mazaneh");
+    app.route.check();
+    await flush();
+    expect(doc.getElementById(EXT_HOST_ID)).toBeNull();
+    expect(app.active).toBe(false);
+    dom.window.history.pushState({}, "", "/market/demo/mazaneh");
+    app.route.check();
+    await flush();
+    expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
+    await app.dispose();
+  });
+
+  it("collects, then halts on a dash price; unreadable values show «نامشخص», not zero", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, { mazanehPrice: FIXTURE_CALIBRATION.mazanehPrice });
+    const { app, s, sent } = makeApp(dom, backend);
+    await app.init();
+    await app.start();
+    expect(app.state).toBe("COLLECTING");
+    expect(sent.some((r) => r.type === "RECORD_MAZANEH")).toBe(true);
+    const v = app.view();
+    expect(v.account.portfolioValue).toBeNull(); // not calibrated → null → rendered as «نامشخص»
+    const text = app.panel.shadowForTests!.textContent ?? "";
+    expect(text).toContain("نامشخص");
+    expect(app.haltReasons).toContain("ACCOUNT_UNREADABLE");
+    doc.getElementById("mazaneh-price")!.textContent = "-";
+    s.advance(1000);
+    await app.tick();
+    expect(app.state).toBe("HALTED");
+    expect(app.haltReasons).toContain("PRICE_DASH");
+    await app.dispose();
+  });
+
+  it("panel text never satisfies the demo check (closed shadow root + exclusion)", async () => {
+    const dom = page(FIXTURE_NO_DEMO_PAGE);
+    const { app } = makeApp(dom);
+    await app.init();
+    expect(app.panel.shadowForTests!.textContent).toContain("دمو");
+    await app.tick();
+    expect(app.demo.verified).toBe(false);
+    expect(app.haltReasons).toContain("DEMO_NOT_VERIFIED");
+    await app.dispose();
+  });
+
+  it("state survives reload: COLLECTING is restored as HALTED (re-verify first), emergency stop persists", async () => {
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const a1 = makeApp(page(), backend);
+    await a1.app.init();
+    await a1.app.start();
+    expect(a1.app.state).toBe("COLLECTING");
+    await a1.app.dispose(); // simulates page unload (state already persisted)
+    await new TypedStore(backend).write(KEYS.botState, { state: "COLLECTING", emergencyStop: false });
+    const a2 = makeApp(page(), backend);
+    await a2.app.init();
+    expect(a2.app.state).toBe("HALTED");
+    expect(a2.app.calibration).toEqual(FIXTURE_CALIBRATION);
+    await a2.app.emergency();
+    await a2.app.dispose();
+    const a3 = makeApp(page(), backend);
+    await a3.app.init();
+    expect(a3.app.emergencyStop).toBe(true);
+    await a3.app.tick();
+    expect(a3.app.haltReasons).toContain("EMERGENCY_STOP");
+    await a3.app.dispose();
+  });
+
+  it("restored dedupe state prevents counting the same price again after reload", async () => {
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    await new TypedStore(backend).write(KEYS.lastMazaneh, { price: 52737, seq: 41, tsUtcMs: 1 });
+    const { app, sent } = makeApp(page(), backend);
+    await app.init();
+    await app.start();
+    expect(sent.filter((r) => r.type === "RECORD_MAZANEH").length).toBe(0);
+    await app.dispose();
+  });
+
+  it("calibration click is swallowed and never reaches the site; extension-owned picks are ignored", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    const backend = new MemoryBackend();
+    const { app } = makeApp(dom, backend);
+    await app.init();
+    let siteSawClick = false;
+    doc.querySelector(".buy")!.addEventListener("click", () => (siteSawClick = true));
+    app.pickingFor = "portfolioValue";
+    doc.querySelector('b[data-testid="portfolio"]')!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(app.calibration.portfolioValue).toBe('b[data-testid="portfolio"]');
+    // Picking a non-numeric element is rejected.
+    app.pickingFor = "margin";
+    doc.querySelector(".buy")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(app.calibration.margin).toBeUndefined();
+    expect(siteSawClick).toBe(false);
+    await flush();
+    expect(await new TypedStore(backend).read(KEYS.calibration, (x): x is object => typeof x === "object")).toEqual({ portfolioValue: 'b[data-testid="portfolio"]' });
+    await app.dispose();
+  });
+});
