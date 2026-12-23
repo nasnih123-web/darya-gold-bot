@@ -132,8 +132,9 @@ export class DomPageActuator implements PageActuator {
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input) as object, "value")?.set;
     if (!setter) return no(`${field}: امکان نوشتن نیست`);
     setter.call(input, String(value));
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
+    const WinEvent = (this.d.win as Window & typeof globalThis).Event;
+    input.dispatchEvent(new WinEvent("input", { bubbles: true }));
+    input.dispatchEvent(new WinEvent("change", { bubbles: true }));
     const back = readVolume(this.d.doc, fp, field);
     if (back === null || Math.abs(back - value) > 1e-9) return no(`${field}: بازخوانی ${back ?? "نامشخص"} ≠ ${value}`);
     return ok;

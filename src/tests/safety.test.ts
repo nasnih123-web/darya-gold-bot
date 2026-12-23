@@ -22,7 +22,7 @@ const rel = (f: string) => f.replace(/\\/g, "/");
 const ACTING: Array<[string, RegExp]> = [
   ["programmatic click", /\.click\s*\(/],
   ["dispatchEvent", /\bdispatchEvent\s*\(/],
-  ["synthetic Event constructors", /new\s+(Event|MouseEvent|PointerEvent|KeyboardEvent|InputEvent|TouchEvent)\s*\(/],
+  ["synthetic Event constructors", /new\s+\w*Event\s*\(|\.Event\b/],
   ["native value setter", /getOwnPropertyDescriptor\([^)]*["']value["']\)/],
 ];
 /** Patterns forbidden everywhere, including the executor. */
@@ -175,6 +175,12 @@ describe("execution only through the PageActuator boundary", () => {
     expect(i.every((x) => x >= 0)).toBe(true);
     expect([...i].sort((x, y) => x - y)).toEqual(i);
     expect(eng.match(/actuator\.requestClose\(/g)).toHaveLength(1);
+  });
+  it("the TEST-ONLY signal source is injected only by the E2E entry, never by the production entry or bundle", () => {
+    const users = SRC.filter((f) => /testSignalSource/.test(strip(readFileSync(f, "utf8")))).map(rel);
+    expect(users).toEqual(["src/extension/content/app.ts"]);
+    expect(strip(readFileSync("src/extension/content/main.ts", "utf8"))).not.toMatch(/testSignalSource|e2e/i);
+    if (existsSync("dist/content.js")) expect(readFileSync("dist/content.js", "utf8")).not.toMatch(/data-e2e-signal|E2E FIXTURE/);
   });
   it("production code never imports test fixtures", () => {
     for (const f of SRC) expect(strip(readFileSync(f, "utf8"))).not.toMatch(/from\s+["'][^"']*tests\//);

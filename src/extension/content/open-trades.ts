@@ -111,6 +111,8 @@ function isSelectedTab(el: Element): boolean | null {
   return null;
 }
 
+const isHidden = (el: Element): boolean => el.closest("[hidden], [aria-hidden='true'], [style*='display: none'], [style*='display:none']") !== null;
+
 interface OpenTradesTable {
   readonly table: Element;
   /** Smallest ancestor holding both the «معاملات باز» label and the table. */
@@ -138,7 +140,8 @@ function openTradesTables(doc: Document): OpenTradesTable[] {
     const chain: Element[] = [];
     for (let p = label.parentElement; p && chain.length < 6; p = p.parentElement) chain.push(p);
     for (const here of chain) {
-      const tables = Array.from(here.querySelectorAll(TABLE_SEL)).filter((t) => !isExtensionOwned(t) && !t.parentElement?.closest(TABLE_SEL));
+      // Only tables currently shown: a tab UI keeps the other panes («اوردرها», «تاریخچه») hidden.
+      const tables = Array.from(here.querySelectorAll(TABLE_SEL)).filter((t) => !isExtensionOwned(t) && !t.parentElement?.closest(TABLE_SEL) && !isHidden(t));
       if (tables.length === 0) continue;
       const others = Array.from(here.querySelectorAll("*")).filter((e) => OTHER_TABS.test(ownText(e)));
       const otherSelected = others.some((o) => isSelectedTab(o) === true);
