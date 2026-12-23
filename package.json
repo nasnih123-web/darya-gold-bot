@@ -1,6 +1,6 @@
 {
   "name": "darya-gold-bot",
-  "version": "1.1.0-dev",
+  "version": "1.2.0-dev",
   "private": true,
   "description": "DaryaGold DEMO-mazaneh latency research extension (MV3). Demo only: logging, lag analysis, dry run (default), risk limits, persistent demo state machine confirmed from page data, and a gated demo click executor (explicit arm, owner permission declaration, 10-condition gate re-checked before each single click). No real-market functionality.",
   "type": "module",
