@@ -2,6 +2,8 @@
  * FIXTURE — static page MODELLED on the owner's screenshots, with ONE open trade in the
  * «معاملات باز» tab. The open-trades row and its close button have NOT been seen on the real
  * page; this shape is an assumption used only to test the extension's rules. Numbers are invented.
+ * 1.2.1: the «معاملات باز» HEADER row is the one observed on the real page 2026-12-24 (read-only);
+ * the data row and its «بستن» button text remain assumptions (no open row has been seen).
  */
 export const FIXTURE_OPEN_TRADES_PAGE = `<!doctype html><html lang="fa-IR"><head><title>دموی معاملات مظنه طلا</title></head><body>
 <div class="legacy-ext-panel"><span>ربات دموی مظنهٔ طلا</span><span class="tag">فقط دمو</span></div>
@@ -28,7 +30,7 @@ export const FIXTURE_OPEN_TRADES_PAGE = `<!doctype html><html lang="fa-IR"><head
     <div class="tabs"><button class="tab t-orders" aria-selected="false">اوردرها</button><button class="tab t-open" aria-selected="true">معاملات باز</button><button class="tab t-hist" aria-selected="false">تاریخچه</button></div>
     <div class="pane orders" hidden><table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت</th><th>لغو سفارش</th></tr></thead>
       <tbody><tr><td>خرید</td><td>۱</td><td>۵۲۶۰۰</td><td><button class="cancel-order">لغو سفارش</button></td></tr></tbody></table></div>
-    <div class="pane open"><table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت ورود</th><th>سود/زیان</th><th>عملیات</th></tr></thead>
-      <tbody><tr class="open-trade"><td>خرید</td><td>۱</td><td>۵۲٬۶۹۹</td><td>-۶۹٬۰۰۰</td><td><button class="row-close">بستن</button></td></tr></tbody></table></div>
+    <div class="pane open"><table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت</th><th>زمان</th><th>سود/زیان</th><th>قیمت حراج</th><th>حد سود</th><th>حد ضرر</th><th>ویرایش</th><th>بستن معامله</th></tr></thead>
+      <tbody><tr class="open-trade"><td>خرید</td><td>۱</td><td>۵۲٬۶۹۹</td><td>۰۴:۱۰</td><td>-۶۹٬۰۰۰</td><td>۵۱٬۰۰۰</td><td>-</td><td>-</td><td><button class="row-edit">ویرایش</button></td><td><button class="row-close">بستن</button></td></tr></tbody></table></div>
   </section>
 </main></body></html>`;

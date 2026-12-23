@@ -5,7 +5,8 @@
   from them; all markup, classes, scripts and numbers are INVENTED. It is NOT the real DOM (never
   inspected) and its behaviour (blocked amount, open-trades row, close button) is a SIMULATION.
   The «معاملات باز» row and its close button have never been seen on the real page; their shape
-  here is an assumption made only to exercise the extension's rules.
+  here is an assumption made only to exercise the extension's rules. 1.2.1: the «معاملات باز» header
+  row, its empty-state text, the title and the breadcrumb link are as OBSERVED read-only on 2026-12-24.
   Served by Playwright under the test-only host mapping https://daryagold.com/market/demo/mazaneh.
   Query parameters (ignored by the extension's URL guard): mode=noeffect (orders do nothing).
 -->
@@ -69,9 +70,8 @@
         <tbody><tr class="pending"><td>خرید</td><td>۱</td><td>۵۲۶۰۰</td><td>۰۴:۰۰</td><td>-</td><td>-</td><td><button type="button" class="cancel-order">لغو سفارش</button></td></tr></tbody></table>
       </div>
       <div class="pane" data-pane="open" hidden>
-        <table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت ورود</th><th>زمان</th><th>سود/زیان</th><th>عملیات</th></tr></thead>
+        <table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت</th><th>زمان</th><th>سود/زیان</th><th>قیمت حراج</th><th>حد سود</th><th>حد ضرر</th><th>ویرایش</th><th>بستن معامله</th></tr></thead>
         <tbody id="fx-open-rows"></tbody></table>
-        <p id="fx-open-empty">معامله‌ی بازی ندارید</p>
       </div>
       <div class="pane" data-pane="history" hidden><p>تاریخچه‌ای وجود ندارد</p></div>
     </section>
@@ -109,11 +109,18 @@
       tr.className = "open-trade";
       tr.dataset.id = String(t.id);
       const pnl = ((t.side === "BUY" ? fx.price - t.entry : t.entry - fx.price) - 3) * LINE * t.vol;
-      for (const v of [t.side === "BUY" ? "خرید" : "فروش", fa(t.vol), fa(t.entry), t.time, fa(pnl)]) {
+      for (const v of [t.side === "BUY" ? "خرید" : "فروش", fa(t.vol), fa(t.entry), t.time, fa(pnl), "-", "-", "-"]) {
         const td = document.createElement("td");
         td.textContent = v;
         tr.appendChild(td);
       }
+      const te = document.createElement("td");
+      const eb = document.createElement("button");
+      eb.type = "button";
+      eb.className = "row-edit";
+      eb.textContent = "ویرایش";
+      te.appendChild(eb);
+      tr.appendChild(te);
       const td = document.createElement("td");
       const b = document.createElement("button");
       b.type = "button";
@@ -124,7 +131,16 @@
       tr.appendChild(td);
       tb.appendChild(tr);
     }
-    $("#fx-open-empty").hidden = fx.open.length > 0;
+    if (fx.open.length === 0) {
+      // Observed empty state of «معاملات باز» (2026-12-24).
+      const tr = document.createElement("tr");
+      tr.className = "empty";
+      const td = document.createElement("td");
+      td.colSpan = 10;
+      td.textContent = "شما هیچ معامله بازی ندارید";
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    }
   }
   function order(side) {
     if (side === "BUY") fx.buyClicks++; else fx.sellClicks++;

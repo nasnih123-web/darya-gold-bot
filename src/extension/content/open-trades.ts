@@ -13,6 +13,12 @@
  *   - no portfolio marker («پرتفوی شما», «ارزش پرتفو», «افزایش پرتفو», …) lies between the row and
  *     the open-trades container.
  *
+ * 1.2.1 (real page observed read-only 2026-12-24, still with NO open row): the «معاملات باز» headers are
+ * نوع | مقدار | قیمت | زمان | سود/زیان | قیمت حراج | حد سود | حد ضرر | ویرایش | بستن معامله and the empty
+ * state is «شما هیچ معامله بازی ندارید». The close button must sit in the «بستن معامله» column of THAT row
+ * (never «ویرایش» or any other cell); a table without that header column is refused. The button's own text
+ * in a real row is still unseen ⇒ owner calibration on a real open row remains REQUIRED.
+ *
  * Only `resolveTradeClose` returns an Element; it is imported solely by the click executor
  * (dom-actuator.ts) — see safety.test.ts. Everything else returns statuses and texts.
  */
@@ -22,6 +28,11 @@ import { denyReason, norm, ownText } from "./hints";
 import { isExtensionOwned, selectorFor } from "./page-reader";
 
 export const OPEN_TRADES_LABEL = /^معاملات باز$/;
+/** Observed header row of «معاملات باز» (2026-12-24). */
+export const OPEN_TRADES_HEADERS_OBSERVED = ["نوع", "مقدار", "قیمت", "زمان", "سود/زیان", "قیمت حراج", "حد سود", "حد ضرر", "ویرایش", "بستن معامله"] as const;
+export const CLOSE_COLUMN = "بستن معامله";
+/** Observed empty state of «معاملات باز». */
+export const OPEN_TRADES_EMPTY = /شما هیچ معامله بازی ندارید/;
 const OTHER_TABS = /^(اوردرها|تاریخچه)$/;
 const PORTFOLIO_MARKER = /^(پرتفوی شما|ارزش پرتفو|پرتفوی مسدود|افزایش پرتفو|کاهش پرتفو|موجودی کل)$/;
 const ROW_SEL = "tr, [role='row']";
@@ -39,6 +50,9 @@ export type TradeCloseStatus =
   | "OPEN_TAB_NOT_SELECTED"
   | "IN_PORTFOLIO_CARD"
   | "NO_HEADER"
+  | "NO_CLOSE_COLUMN"
+  | "WRONG_COLUMN"
+  | "NO_OPEN_ROWS"
   | "HEADER_ROW"
   | "NO_OPEN_TRADES_TABLE"
   | "AMBIGUOUS_TABLE"
@@ -59,6 +73,9 @@ export const TRADE_CLOSE_STATUS_FA: Readonly<Record<TradeCloseStatus, string>> =
   OPEN_TAB_NOT_SELECTED: "زبانهٔ «معاملات باز» انتخاب‌شده نیست",
   IN_PORTFOLIO_CARD: "داخل کارت «پرتفوی شما» — رد شد",
   NO_HEADER: "ستون‌های «نوع» و «مقدار» پیدا نشد",
+  NO_CLOSE_COLUMN: "ستون «بستن معامله» در سرستون جدول نیست",
+  WRONG_COLUMN: "دکمه در ستون «بستن معامله» همان ردیف نیست (مثلاً «ویرایش»)",
+  NO_OPEN_ROWS: "«شما هیچ معامله بازی ندارید» — ردیف بازی وجود ندارد",
   HEADER_ROW: "ردیف سرستون است",
   NO_OPEN_TRADES_TABLE: "جدول «معاملات باز» پیدا نشد",
   AMBIGUOUS_TABLE: "بیش از یک جدول «معاملات باز»",
@@ -159,8 +176,24 @@ function headerTexts(table: Element): string[] {
   return [];
 }
 
+/** The observed empty-state row («شما هیچ معامله بازی ندارید»), or any single-cell spanning row. */
+function isEmptyStateRow(row: Element): boolean {
+  if (OPEN_TRADES_EMPTY.test(norm(row.textContent))) return true;
+  const cs = Array.from(row.children);
+  return cs.length === 1 && Number((cs[0] as Element).getAttribute("colspan") ?? "1") > 1;
+}
+
 function dataRows(table: Element): Element[] {
-  return Array.from(table.querySelectorAll(ROW_SEL)).filter((r) => !r.closest("thead") && r.querySelectorAll("th, [role='columnheader']").length === 0);
+  return Array.from(table.querySelectorAll(ROW_SEL)).filter((r) => !r.closest("thead") && r.querySelectorAll("th, [role='columnheader']").length === 0 && !isEmptyStateRow(r));
+}
+
+function hasEmptyState(table: Element): boolean {
+  return Array.from(table.querySelectorAll(ROW_SEL)).some((r) => isEmptyStateRow(r));
+}
+
+/** Index of the row cell that contains `el` (−1 when none). */
+function cellIndexOf(row: Element, el: Element): number {
+  return cells(row).findIndex((c) => c.contains(el));
 }
 
 function cells(row: Element): Element[] {
@@ -226,6 +259,9 @@ export function fingerprintTradeClose(doc: Document, el: Element, nowUtcMs: numb
   if (portfolioBetween(row, t.scope)) return { ok: false, status: "IN_PORTFOLIO_CARD" };
   const header = headerTexts(t.table);
   if (!header.includes("نوع") || !header.includes("مقدار")) return { ok: false, status: "NO_HEADER" };
+  const iClose = header.indexOf(CLOSE_COLUMN);
+  if (iClose < 0) return { ok: false, status: "NO_CLOSE_COLUMN" };
+  if (cellIndexOf(row, el) !== iClose) return { ok: false, status: "WRONG_COLUMN" };
   const path = pathFrom(row, el);
   if (!path || path.length === 0) return { ok: false, status: "NO_ROW" };
   return { ok: true, cal: { tag: el.tagName, text, pathInRow: path, header, selectorAtPick: selectorFor(el), pickedAtUtcMs: nowUtcMs } };
@@ -257,8 +293,12 @@ export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | un
   const t = tables[0] as OpenTradesTable;
   const header = headerTexts(t.table);
   if (!header.includes("نوع") || !header.includes("مقدار")) return { ok: false, status: "NO_HEADER", candidates };
+  const iClose = header.indexOf(CLOSE_COLUMN);
+  if (iClose < 0) return { ok: false, status: "NO_CLOSE_COLUMN", candidates };
+  const rows = dataRows(t.table);
+  if (rows.length === 0 && hasEmptyState(t.table)) return { ok: false, status: "NO_OPEN_ROWS", candidates };
   const matches: Element[] = [];
-  for (const row of dataRows(t.table)) {
+  for (const row of rows) {
     const f = rowFacts(row, header);
     let rejected: string | null = null;
     if (portfolioBetween(row, t.scope)) rejected = "IN_PORTFOLIO_CARD";
@@ -269,6 +309,7 @@ export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | un
       if (!b) rejected = "BUTTON_MISSING";
       else if (isExtensionOwned(b)) rejected = "INSIDE_EXTENSION";
       else if (denyReason(b) !== null) rejected = `DENYLIST ${denyReason(b)}`;
+      else if (cellIndexOf(row, b) !== iClose) rejected = "WRONG_COLUMN";
       else if (b.tagName !== cal.tag || ntext(b) !== cal.text || !closeTextOk(ntext(b))) rejected = "CHANGED";
       else if (isDisabled(b)) rejected = "DISABLED";
       else matches.push(b);
@@ -285,6 +326,14 @@ export function resolveTradeClose(doc: Document, cal: TradeCloseCalibration | un
 }
 
 /** Status-only view for the panel: is the calibration present and well-formed (the row may not exist without an open trade). */
+/** Status-only: the selected «معاملات باز» table shows the observed empty state (no open rows). */
+export function openTradesEmpty(doc: Document): boolean | null {
+  const tables = openTradesTables(doc).filter((t) => t.selected !== false && !(t.selected === null && t.otherSelected));
+  if (tables.length !== 1) return null;
+  const t = tables[0] as OpenTradesTable;
+  return dataRows(t.table).length === 0 && hasEmptyState(t.table);
+}
+
 export function tradeCloseCalibrationStatus(cal: TradeCloseCalibration | undefined | null): TradeCloseStatus {
   return cal && isTradeCloseCalibration(cal) ? "OK" : "NOT_CALIBRATED";
 }

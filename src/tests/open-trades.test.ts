@@ -1,6 +1,6 @@
 // «معاملات باز» table and trade-row close button rules (spec §14) on FIXTURE HTML. Nothing here clicks.
 import { JSDOM } from "jsdom";
-import { fingerprintTradeClose, isTradeCloseCalibration, resolveTradeClose, rowFacts, tradeCloseCalibrationStatus, type TradeCloseCalibration } from "../extension/content/open-trades";
+import { OPEN_TRADES_HEADERS_OBSERVED, fingerprintTradeClose, isTradeCloseCalibration, resolveTradeClose, rowFacts, tradeCloseCalibrationStatus, type TradeCloseCalibration } from "../extension/content/open-trades";
 import { FIXTURE_OPEN_TRADES_PAGE } from "./fixtures/open-trades-page";
 import { FIXTURE_REAL_STRUCTURE_PAGE } from "./fixtures/real-structure-page";
 import { EXT_HOST_ID } from "../extension/content/page-reader";
@@ -17,9 +17,9 @@ describe("fingerprintTradeClose (user pick while a trade is open)", () => {
   it("accepts the «بستن» button of a row in the selected «معاملات باز» table with «نوع»/«مقدار» columns", () => {
     const d = doc();
     const r = fingerprintTradeClose(d, d.querySelector(".row-close")!, 5);
-    expect(r).toMatchObject({ ok: true, cal: { tag: "BUTTON", text: "بستن", pathInRow: [4, 0], pickedAtUtcMs: 5 } });
+    expect(r).toMatchObject({ ok: true, cal: { tag: "BUTTON", text: "بستن", pathInRow: [9, 0], pickedAtUtcMs: 5 } });
     if (r.ok) {
-      expect(r.cal.header).toEqual(["نوع", "مقدار", "قیمت ورود", "سود/زیان", "عملیات"]);
+      expect(r.cal.header).toEqual([...OPEN_TRADES_HEADERS_OBSERVED]);
       expect(isTradeCloseCalibration(r.cal)).toBe(true);
     }
   });

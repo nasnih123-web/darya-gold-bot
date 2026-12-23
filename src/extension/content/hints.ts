@@ -95,6 +95,13 @@ const isButton = (e: Element) => e.tagName === "BUTTON" || e.getAttribute("role"
 /** Why an element must never be used as a trade control, or null. */
 export function denyReason(el: Element): string | null {
   const t = norm(el.textContent);
+  const named = norm(`${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("title") ?? ""}`);
+  // 1.2.1 (observed 2026-12-24): news-panel close, portfolio-type toggle and the order-card «اوردر» tab are never controls.
+  if (/بستن\s*اخبار/.test(`${t} ${named}`)) return "NEWS_CLOSE";
+  if (/^(یک|نیم) واحدی$/.test(t)) return "PORTFOLIO_TYPE";
+  if (/^اوردر$/.test(t)) return "LIMIT_ORDER_TAB";
+  if (/(افزایش|کاهش|بستن)\s*پرتفو/.test(named)) return "PORTFOLIO_CONTROL";
+  if (/لغو\s*سفارش/.test(named)) return "CANCEL_ORDER";
   if (/(افزایش|کاهش|بستن)\s*پرتفو/.test(t)) return "PORTFOLIO_CONTROL";
   if (/لغو\s*سفارش/.test(t)) return "CANCEL_ORDER";
   if (/^بستن$/.test(t) || /بستن/.test(t)) {

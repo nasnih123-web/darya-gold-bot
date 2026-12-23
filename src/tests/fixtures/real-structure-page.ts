@@ -39,7 +39,7 @@ export const FIXTURE_REAL_STRUCTURE_PAGE = `<!doctype html><html lang="fa-IR"><h
   </section>
   <section class="my-orders"><h2>سفارش‌های من</h2>
     <div class="tabs"><button>اوردرها</button><button>معاملات باز</button><button>تاریخچه</button></div>
-    <table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت</th><th>زمان</th><th>حد سود</th><th>حد ضرر</th><th>لغو سفارش</th></tr></thead>
-    <tbody><tr class="open-trade"><td>خرید</td><td>۱</td><td>۵۲۶۹۹</td><td>۰۴:۱۰</td><td>-</td><td>-</td><td><button class="row-close">بستن معامله</button></td></tr></tbody></table>
+    <table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت</th><th>زمان</th><th>سود/زیان</th><th>قیمت حراج</th><th>حد سود</th><th>حد ضرر</th><th>ویرایش</th><th>بستن معامله</th></tr></thead>
+    <tbody><tr class="open-trade"><td>خرید</td><td>۱</td><td>۵۲۶۹۹</td><td>۰۴:۱۰</td><td>-</td><td>-</td><td>-</td><td>-</td><td><button class="row-edit">ویرایش</button></td><td><button class="row-close">بستن معامله</button></td></tr></tbody></table>
   </section>
 </main></body></html>`;
