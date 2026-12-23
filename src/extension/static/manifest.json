@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DaryaGold Latency Bot (Demo, Read-only)",
   "short_name": "DG Latency",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Research panel for the DaryaGold DEMO mazaneh market only: logging, lag analysis and dry-run simulation. No trading clicks, no credentials, no real-market functionality.",
   "minimum_chrome_version": "116",
   "permissions": ["storage"],

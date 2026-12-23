@@ -164,6 +164,7 @@ export class ContentApp {
       onDailyReset: () => void this.risk.dailyReset().then(() => this.renderNow()),
       onAckTpSl: () => void this.risk.acknowledgeTpSlOverride(this.costLines()).then(() => this.renderNow()),
       onClearTpSl: () => void this.risk.clearTpSlOverride().then(() => this.renderNow()),
+      onSettings: (patch) => void this.risk.updateSettings(patch, "فرم تنظیمات").then(() => this.renderNow()),
     });
     this.route = new RouteWatcher(deps.win, (href) => void this.onRoute(href));
     this.watcher = new PriceWatcher(deps.doc, () => this.calibration.mazanehPrice, {
@@ -565,6 +566,7 @@ export class ContentApp {
       timeZone: r.settings.tradingDayTimeZone,
       marginConfirmed: r.settings.marginIsPerUnitConfirmed,
       pageLineValue: lineValue.status === "OK" ? lineValue.value : null,
+      settings: r.settings,
     };
   }
 

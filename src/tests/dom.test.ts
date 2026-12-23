@@ -399,4 +399,34 @@ describe("Phase 5 account/risk section (integration, FIXTURE page = §10 example
     expect(app.haltReasons).toContain("STORAGE_ERROR");
     await app.dispose();
   });
+
+  it("settings form: manual volume, caps, zone and margin confirmation are validated and persisted; invalid input rejected", async () => {
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const { app } = makeApp(page(), backend);
+    await app.init();
+    await app.tick();
+    const root = app.panel.shadowForTests!;
+    const inputs = () => Array.from(root.querySelectorAll("details.cal label.row input")) as HTMLInputElement[];
+    const save = () => Array.from(root.querySelectorAll("button")).find((b) => b.textContent === "ذخیرهٔ تنظیمات")!;
+    let ins = inputs();
+    ins[0]!.value = "۱";
+    ins[3]!.value = "3";
+    ins[7]!.value = "UTC";
+    ins[8]!.checked = true;
+    save().click();
+    await flush();
+    await flush();
+    expect(app.risk.settings).toMatchObject({ volumeMode: "MANUAL", manualVolume: 1, dailyTradeCap: 3, tradingDayTimeZone: "UTC", marginIsPerUnitConfirmed: true });
+    ins = inputs();
+    ins[7]!.value = "Not/AZone";
+    ins[2]!.value = "-5";
+    save().click();
+    await flush();
+    await flush();
+    expect(app.risk.settings.tradingDayTimeZone).toBe("UTC");
+    expect(app.risk.settings.profiles.BALANCED.stopLossToman).toBe(300_000);
+    expect(app.events.some((e) => e.text.includes("تنظیمات رد شد"))).toBe(true);
+    await app.dispose();
+  });
 });

@@ -29,6 +29,8 @@ button.go{background:#17524d;border-color:#2bb3a3}
 button.danger{background:#7e1d26;border-color:#d64550}
 button.set{border-color:#2bb3a3}
 .picks{display:flex;flex-wrap:wrap;gap:5px}
+.row{display:flex;flex-direction:column;margin:3px 0}
+.row input{background:#0b0e15;color:#e9edf4;border:1px solid #38445f;border-radius:6px;padding:3px 6px;font:inherit;direction:ltr;text-align:left}
 .hint{font-size:11px;color:#97a2b6;margin:4px 0}
 summary{cursor:pointer;color:#f3d36b}
 .log{max-height:140px;overflow:auto;font-size:11px;background:#0b0e15;border-radius:8px;padding:4px 6px}

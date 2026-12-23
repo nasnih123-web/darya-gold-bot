@@ -11,7 +11,7 @@ import { PANEL_CSS } from "./panel-css";
 import type { ChartData } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
 import { CONTROL_FIELD_FA, CONTROL_FIELDS, type ControlField } from "../content/controls";
-import { PROFILE_FA, PROFILE_IDS, type ProfileId } from "../../core/risk/profiles";
+import { PROFILE_FA, PROFILE_IDS, type ProfileId, type RiskSettings } from "../../core/risk/profiles";
 
 /** Account / risk section (spec §10, §11, §15-ج). null numbers render as «نامشخص». */
 export interface RiskPanelView {
@@ -39,6 +39,8 @@ export interface RiskPanelView {
   readonly timeZone: string;
   readonly marginConfirmed: boolean;
   readonly pageLineValue: number | null;
+  /** Current editable settings (for the settings form). */
+  readonly settings: RiskSettings;
 }
 
 export interface PanelView {
@@ -78,6 +80,7 @@ export interface PanelActions {
   onDailyReset(): void;
   onAckTpSl(): void;
   onClearTpSl(): void;
+  onSettings(patch: Partial<RiskSettings>): void;
 }
 
 const fa = (n: number | null, digits = 0): string =>
@@ -195,6 +198,68 @@ export class Panel {
   /** For tests only: the closed shadow root is otherwise unreachable from the page. */
   get shadowForTests(): ShadowRoot | null {
     return this.root;
+  }
+
+  /** Settings form (extension-owned inputs inside the closed shadow root; never site inputs). Values are validated by RiskBook before saving. */
+  private settingsForm(st: RiskSettings): HTMLElement {
+    const d = this.doc;
+    const box = el(d, "details", "cal");
+    box.append(el(d, "summary", "", "تنظیمات ریسک و حجم"));
+    const p = st.profiles[st.profileId];
+    const fields: { key: string; label: string; value: string; type?: string }[] = [
+      { key: "manualVolume", label: "حجم دستی (خالی = خودکار)", value: st.volumeMode === "MANUAL" && st.manualVolume !== null ? String(st.manualVolume) : "" },
+      { key: "tp", label: `حد سود خالص حجم ۱ (${PROFILE_FA[p.id]})`, value: String(p.takeProfitToman) },
+      { key: "sl", label: `حد ضرر خالص حجم ۱ (${PROFILE_FA[p.id]})`, value: String(p.stopLossToman) },
+      { key: "dailyTradeCap", label: "سقف تعداد معاملات واقعی دمو در روز", value: String(st.dailyTradeCap) },
+      { key: "dailyLossCapToman", label: "سقف زیان روزانه (تغییر واقعی پرتفو، تومان)", value: String(st.dailyLossCapToman) },
+      { key: "cooldownMin", label: "دورهٔ آرامش (دقیقه)", value: String(st.cooldownMs / 60_000) },
+      { key: "maxHoldMin", label: "حداکثر مدت نگهداری (دقیقه)", value: String(st.maxHoldMs / 60_000) },
+      { key: "tz", label: "منطقهٔ زمانی روز معاملاتی (IANA)", value: st.tradingDayTimeZone, type: "text" },
+    ];
+    const inputs = new Map<string, HTMLInputElement>();
+    for (const f of fields) {
+      const row = el(d, "label", "row");
+      row.append(el(d, "small", "", f.label));
+      const inp = el(d, "input");
+      inp.type = f.type ?? "text";
+      inp.setAttribute("value", f.value);
+      inp.setAttribute("inputmode", f.type === "text" ? "text" : "decimal");
+      row.append(inp);
+      inputs.set(f.key, inp);
+      box.append(row);
+    }
+    const mrow = el(d, "label", "row");
+    const mc = el(d, "input");
+    mc.type = "checkbox";
+    if (st.marginIsPerUnitConfirmed) mc.setAttribute("checked", "");
+    mrow.append(mc, el(d, "small", "", " تأیید می‌کنم «وجه تضمین» صفحه مبلغ لازم برای «حجم ۱» است (خودم روی صفحهٔ واقعی بررسی کرده‌ام)."));
+    box.append(mrow);
+    const save = el(d, "button", "go", "ذخیرهٔ تنظیمات");
+    save.type = "button";
+    save.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const num = (k: string) => {
+        const raw = (inputs.get(k)?.value ?? "").replace(/[٬,\s]/g, "").replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
+        return raw === "" ? null : Number(raw);
+      };
+      const mv = num("manualVolume");
+      const tp = num("tp");
+      const sl = num("sl");
+      const patch: Partial<RiskSettings> = {
+        volumeMode: mv === null ? "AUTO" : "MANUAL",
+        manualVolume: mv,
+        dailyTradeCap: num("dailyTradeCap") ?? Number.NaN,
+        dailyLossCapToman: num("dailyLossCapToman") ?? Number.NaN,
+        cooldownMs: (num("cooldownMin") ?? Number.NaN) * 60_000,
+        maxHoldMs: (num("maxHoldMin") ?? Number.NaN) * 60_000,
+        tradingDayTimeZone: (inputs.get("tz")?.value ?? "").trim(),
+        marginIsPerUnitConfirmed: mc.checked,
+        profiles: { ...st.profiles, [p.id]: { ...p, takeProfitToman: tp ?? Number.NaN, stopLossToman: sl ?? Number.NaN } },
+      };
+      this.actions.onSettings(patch);
+    });
+    box.append(save, el(d, "p", "hint", "مقادیر پیش‌فرض فقط برای آزمایش‌اند و بهینه یا سودآور نیستند. تغییر حد سود/ضرر تأیید آگاهانهٔ قبلی را باطل می‌کند."));
+    return box;
   }
 
   render(v: PanelView): void {
@@ -343,6 +408,7 @@ export class Panel {
       if (R.overrideActive) rb("لغو تأیید حد سود/ضرر", "", () => this.actions.onClearTpSl());
       rb("بازنشانی شمارندهٔ روزانه (تاریخچه حفظ می‌شود)", "", () => this.actions.onDailyReset());
       b.append(ra);
+      b.append(this.settingsForm(R.settings));
     }
 
     const actions = el(d, "div", "actions");
