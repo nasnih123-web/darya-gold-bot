@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (gitleaks)
+        run: |
+          curl -sSL -o gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          tar xzf gl.tgz gitleaks
+          ./gitleaks detect --source . --redact --no-banner -v
+          rm -f gitleaks gl.tgz
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+      - name: Typecheck (tsc --strict)
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Validate manifest / JSON / syntax
+        run: npm run validate
+      - name: Unit tests (vitest + jsdom), including bundle safety scan
+        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=artifacts/junit.xml
+      - name: Legacy tests (unchanged legacy/test_logic.js)
+        run: node legacy/test_logic.js
+      - name: Package zip
+        run: npm run zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darya-gold-bot-extension
+          path: |
+            artifacts/*.zip
+            artifacts/junit.xml
+          if-no-files-found: error
