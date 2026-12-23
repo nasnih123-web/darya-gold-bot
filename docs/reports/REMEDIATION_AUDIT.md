@@ -34,7 +34,7 @@
 TypeScript strict، MV3، Chrome/Edge، IndexedDB (سند اجرا، معاملات، تاریخچه)، `chrome.storage.local` (کالیبراسیون)، service worker، هستهٔ مستقل از DOM (آزمون `sim.test.ts` → «analysis core is browser-independent»)، پنل RTL فارسی، گارد دقیق URL و نشانهٔ دموی سایت، تأیید بازشدن فقط با افزایش مسدود و بسته‌شدن فقط با مسدود = ۰، فهرست ممنوع (بستن پرتفو و…)، یک کلیک در هر درخواست، fail-closed در خطای ذخیره‌سازی. هیچ فاز قبلی حذف نشد.
 
 ## ۴. آزمون‌ها
-- پیش از 1.1: ۴۹۲ (۲۱ فایل). پس از فازهای ۱–۴: جزئیات در «گزارش پایانی» پیام تحویل و خروجی CI. فایل‌های آزمون جدید: `operational-lock.test.ts`، `signal-tracker.test.ts`، `providers.test.ts`، `fx.test.ts`، `feeds.test.ts`؛ آزمون‌های افزوده در `dom-actuator.test.ts`، `strategy.test.ts`، `gate.test.ts`، `dom.test.ts`، `safety.test.ts`.
+- پیش از 1.1: ۴۹۲ (۲۱ فایل). پس از فازهای ۱–۴: **۵۸۱ آزمون در ۲۶ فایل، همه موفق** (vitest محلی؛ CI همان را اجرا می‌کند). فایل‌های آزمون جدید: `operational-lock.test.ts`، `signal-tracker.test.ts`، `providers.test.ts`، `fx.test.ts`، `feeds.test.ts`؛ آزمون‌های افزوده در `dom-actuator.test.ts`، `strategy.test.ts`، `gate.test.ts`، `dom.test.ts`، `safety.test.ts`.
 - همهٔ سرورها/قیمت‌های آزمون **FIXTURE** هستند و اثبات بازار واقعی نیستند.
 
 ## ۵. جدول صداقت (per-feature) — فاز ۱
