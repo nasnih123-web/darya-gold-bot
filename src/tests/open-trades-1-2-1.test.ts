@@ -80,3 +80,15 @@ describe("denylist (1.2.1): never a control", () => {
     for (const s of [".btn-buy", ".btn-sell", ".t-quick", ".row-close"]) expect([s, denyReason(d.querySelector(s)!)]).toEqual([s, null]);
   });
 });
+
+describe("DaryaGold adapter: observed anchors (labels only)", () => {
+  it("exposes the observed structural anchors and nothing account-specific", async () => {
+    const { DARYAGOLD_OBSERVED_ANCHORS: A } = await import("../sites/daryagold-adapter");
+    expect(A.documentTitle).toBe("دموی معاملات مظنه طلا");
+    expect(A.breadcrumbHref).toBe("https://daryagold.com/market/demo");
+    expect(A.orderCard.allowedTab).toBe("سریع");
+    expect(A.portfolioCard.allowedType).toBe("یک واحدی");
+    expect(A.openTrades.headers.at(-1)).toBe("بستن معامله");
+    expect(JSON.stringify(A)).not.toMatch(/[0-9]{5,}/); // no balances / prices
+  });
+});
