@@ -31,6 +31,7 @@ import type { LiveAnalysis } from "../../core/analysis/live";
 import type { FeedsPublicStatus } from "../background/feeds";
 import { Panel, type PanelView } from "../panel/panel";
 import { DEMO_REASON_FA, type DemoVerification } from "./demo-verify";
+import { parseOrderBook, readOrderCard, readPortfolioType, ORDER_TAB_FA, PORTFOLIO_TYPE_FA, type ObservedOrderBook } from "./observed-page";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
 import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
@@ -150,6 +151,9 @@ export class ContentApp {
   chart: ChartData | null = null;
   analysis: LiveAnalysis | null = null;
   spread: FieldRead | null = null;
+  /** 1.2.1: OBSERVED order book («سفارش ها»); display + logging only, never a cost or an executable quote. */
+  orderBook: ObservedOrderBook | null = null;
+  private lastLoggedBookWidth: number | null = null;
   private lastChartAt = Number.NEGATIVE_INFINITY;
   /** 1.1: event-driven signal lifecycle (no cached 30/60 s decision can authorise an entry). */
   readonly tracker = new SignalTracker();
@@ -338,6 +342,7 @@ export class ContentApp {
     await this.pullOunce();
     await this.pullFeeds();
     this.spread = readField(this.deps.doc, this.calibration.spread);
+    this.observeOrderBook();
     // Chart is display-only and may refresh slowly; the DECISION is re-evaluated on every effective
     // input change (pullOunce / recordSample → requestEvaluation), never on a 30 s timer.
     if (now - this.lastChartAt >= 30_000) {
@@ -552,6 +557,30 @@ export class ContentApp {
     await this.tick();
   }
 
+  /**
+   * 1.2.1: parses the «سفارش ها» panel and logs the OBSERVED bid–ask width when it changes. Observation
+   * only: the round-trip cost model (owner value, 12 lines) is NOT changed by it, and the levels are never
+   * treated as executable/confirmed prices.
+   */
+  observeOrderBook(): void {
+    try {
+      this.orderBook = parseOrderBook(this.deps.doc);
+    } catch {
+      this.orderBook = null;
+    }
+    const b = this.orderBook;
+    const w = b && b.status === "OK" ? b.widthLines : null;
+    if (w === this.lastLoggedBookWidth) return;
+    this.lastLoggedBookWidth = w;
+    if (b && w !== null) {
+      this.log(
+        "info",
+        "ORDER_BOOK_WIDTH",
+        `پهنای مشاهده‌شدهٔ دفتر سفارش (OBSERVED_ORDER_BOOK، قابل‌اجرا تأیید نشده): ${w} خط — بهترین خرید ${b.bestBid ?? "?"} / بهترین فروش ${b.bestAsk ?? "?"} / «قیمت لحظه‌ای» ${b.dividerPrice ?? "?"}${b.levelStep !== null ? ` / گام سطوح ${b.levelStep}` : ""}${b.dividerInside === false ? " / قیمت لحظه‌ای بیرون از بازهٔ دفتر" : ""}. مدل هزینهٔ رفت‌وبرگشت تغییر نکرد.`,
+      );
+    }
+  }
+
   /** Page snapshot for the engine: page values only (null when unreadable). */
   snapshot(): PageSnapshot {
     const now = this.sched.now();
@@ -575,6 +604,9 @@ export class ContentApp {
       displayedSpreadLines: num(this.spread),
       lineValue: num(line),
       ounceFreshness: classifyFreshness(this.ounce?.quote ?? null, now),
+      // 1.2.1: read fresh from the page on every snapshot (fail closed: anything but UNIT / QUICK blocks entry).
+      portfolioType: readPortfolioType(this.deps.doc),
+      orderTab: readOrderCard(this.deps.doc).tab,
     };
   }
 
@@ -808,6 +840,7 @@ export class ContentApp {
       halted: this.haltReasons.length > 0,
       haltReasonsFa: entryReasons.length ? [`ورود جدید ممنوع:`, ...entryReasons] : [],
       demo: { verified: this.demo.verified, evidence: this.demo.evidence, reasonFa: DEMO_REASON_FA[this.demo.reason], hintFa: this.demo.hintFa ?? null },
+      observed: this.observedView(),
       mazaneh: {
         value: this.lastRead?.status === "OK" ? this.lastRead.value : null,
         statusFa: FIELD_STATUS_FA[this.lastRead?.status ?? "NOT_CALIBRATED"],
@@ -840,6 +873,21 @@ export class ContentApp {
       samplesRecorded: this.samplesThisSession,
       feeds: this.feeds,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),
+    };
+  }
+
+  /** 1.2.1 read-only page facts for the panel: «نوع پرتفو», «ثبت سفارش» tab, OBSERVED order book. */
+  observedView(): NonNullable<PanelView["observed"]> {
+    const pt = readPortfolioType(this.deps.doc);
+    const tab = readOrderCard(this.deps.doc).tab;
+    const b = this.orderBook;
+    return {
+      portfolioTypeFa: PORTFOLIO_TYPE_FA[pt],
+      portfolioTypeOk: pt === "UNIT",
+      orderTabFa: ORDER_TAB_FA[tab],
+      orderTabOk: tab === "QUICK",
+      book: b && b.status === "OK" ? { bestBid: b.bestBid, bestAsk: b.bestAsk, widthLines: b.widthLines, dividerPrice: b.dividerPrice, levelStep: b.levelStep } : null,
+      bookStatus: b ? b.status : "NOT_FOUND",
     };
   }
 

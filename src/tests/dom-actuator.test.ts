@@ -93,6 +93,26 @@ const toClose = (r: Rig, o: Partial<Position> = {}) => {
   r.machine = { ...r.machine, state: "CLOSE_PENDING", position: POS({ entryActuation: "SENT", close: { reason: "MANUAL", requestedAtUtcMs: 2, attempts: 1, last: null, deadlineUtcMs: null, exitDisplayedPrice: null }, ...o }) };
 };
 
+describe("entry (1.2.1): «سریع» tab and «یک واحدی» portfolio re-read right before the click", () => {
+  it("«اوردر» tab selected ⇒ NOT_SENT, no click", async () => {
+    const r = rig();
+    r.doc.querySelector(".t-quick")!.classList.remove("active");
+    r.doc.querySelector(".t-order")!.classList.add("active");
+    expect(await r.act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    expect(total(r)).toBe(0);
+  });
+  it("«نیم واحدی» or unknown portfolio type ⇒ NOT_SENT, no click", async () => {
+    const r = rig();
+    r.doc.querySelector(".pt-unit")!.classList.remove("active");
+    r.doc.querySelector(".pt-half")!.classList.add("active");
+    expect(await r.act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    const u = rig();
+    u.doc.querySelector(".pt-unit")!.classList.remove("active");
+    expect(await u.act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    expect(total(r) + total(u)).toBe(0);
+  });
+});
+
 describe("entry: one click only when every check passes", () => {
   it("all checks pass ⇒ exactly one click on «خرید», SENT", async () => {
     const r = rig();

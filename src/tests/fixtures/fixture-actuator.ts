@@ -42,6 +42,8 @@ export class FixtureAccount {
       displayedSpreadLines: this.spread,
       lineValue: this.lineValue,
       ounceFreshness: this.ounce,
+    portfolioType: "UNIT",
+    orderTab: "QUICK",
       closeButtonEnabled: this.closeButtonEnabled,
     };
   }

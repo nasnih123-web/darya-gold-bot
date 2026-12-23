@@ -9,7 +9,7 @@ export const FIXTURE_OPEN_TRADES_PAGE = `<!doctype html><html lang="fa-IR"><head
 <div class="crumb"><a href="/market/demo">دمو معاملات مظنه</a></div>
 <main>
   <section class="order-card">
-    <div class="card-head"><h2>ثبت سفارش</h2></div>
+    <div class="card-head"><h2>ثبت سفارش</h2><div class="tabs"><button class="t-quick active">سریع</button><button class="t-order">اوردر</button></div></div>
     <div class="live"><div><span>قیمت لحظه‌ای بازار</span></div><div><b id="price">۵۲٬۶۹۶</b><small>اسپرد: ۳</small></div></div>
     <div class="vol"><label>حجم</label><div><input id="vol" value="۱"><button>+</button><button>−</button></div></div>
     <div class="tp"><label>حد سود</label><input class="tp-in"></div>
@@ -20,6 +20,7 @@ export const FIXTURE_OPEN_TRADES_PAGE = `<!doctype html><html lang="fa-IR"><head
     <div class="card-head"><h2>پرتفوی شما</h2></div>
     <div class="box"><span>ارزش پرتفو</span><b>۱۰٬۰۰۰٬۰۰۰ تومان</b></div>
     <div class="box"><span>پرتفوی مسدود</span><b>۲٬۳۰۰٬۰۰۰ تومان</b></div>
+    <div class="box pf-type"><span>نوع پرتفو</span><div><button class="pt-unit active">یک واحدی</button><button class="pt-half">نیم واحدی</button></div></div>
     <div class="pf-actions"><button class="pf-inc">افزایش پرتفو</button><button class="pf-dec">کاهش پرتفو</button><button class="pf-close">بستن</button></div>
     <table class="pf-table"><tbody><tr><td>پرتفو</td><td><button class="pf-row-close">بستن</button></td></tr></tbody></table>
   </section>

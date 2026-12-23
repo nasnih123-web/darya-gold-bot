@@ -27,6 +27,13 @@ export interface PageSnapshot {
   readonly displayedSpreadLines: number | null;
   readonly lineValue: number | null;
   readonly ounceFreshness: Freshness;
+  /**
+   * 1.2.1: «نوع پرتفو» read from the page. Only "UNIT" («یک واحدی») may enter: the meaning of
+   * «نیم واحدی» for margin / line value is not confirmed by the owner; UNKNOWN fails closed (G5).
+   */
+  readonly portfolioType: "UNIT" | "HALF_UNIT" | "UNKNOWN";
+  /** 1.2.1: selected tab of the «ثبت سفارش» card. Only "QUICK" («سریع») allows an order action (G7). */
+  readonly orderTab: "QUICK" | "ORDER" | "UNKNOWN";
   /** Informational only. The gate and the engine NEVER treat an enabled close button as a position. */
   readonly closeButtonEnabled?: boolean;
 }
@@ -51,9 +58,9 @@ export const GATE_FA: Readonly<Record<GateId, string>> = {
   G2_PATH: "۲. مسیر دقیق /market/demo/mazaneh",
   G3_DEMO_SIGN: "۳. نشانهٔ دمو از DOM سایت",
   G4_PRICE: "۴. قیمت لحظه‌ای معتبر و تازه",
-  G5_ACCOUNT: "۵. پرتفو، مسدود و وجه تضمین خوانا و سازگار",
+  G5_ACCOUNT: "۵. پرتفو، مسدود و وجه تضمین خوانا و سازگار (نوع پرتفو «یک واحدی»)",
   G6_POSITION_KNOWN: "۶. وضعیت موقعیت قبلی مشخص (بدون موقعیت)",
-  G7_VOLUME_MATCH: "۷. تطبیق حجم صفحه با حجم محاسبه‌شده",
+  G7_VOLUME_MATCH: "۷. تطبیق حجم صفحه با حجم محاسبه‌شده (زبانهٔ «سریع»)",
   G8_OUNCE: "۸. منبع اونس تازه",
   G9_NET_EDGE: "۹. مزیت خالص بیش از حداقل لازم",
   G10_RISK: "۱۰. محدودیت‌های ریسک",
@@ -97,18 +104,20 @@ function checks(i: GateInputs): GateCheck[] {
   const priceOk = !!s && s.priceStatus === "OK" && fin(s.price) && s.price > 0 && fin(s.msSincePriceSeen) && s.msSincePriceSeen >= 0 && s.msSincePriceSeen <= i.priceSilenceLimitMs;
   add("G4_PRICE", priceOk, priceOk ? "OK" : `وضعیت ${s?.priceStatus ?? "?"}، عمر ${s?.msSincePriceSeen ?? "?"} ms`);
   const lineOk = !s || s.lineValue === null || (fin(s.lineValue) && Math.abs(s.lineValue - i.tomanPerLinePerVolume) <= 0.01 * i.tomanPerLinePerVolume);
+  const unitOk = !!s && s.portfolioType === "UNIT";
   const accOk =
-    !!s && fin(s.portfolioValue) && s.portfolioValue >= 0 && fin(s.blockedAmount) && s.blockedAmount >= 0 && fin(s.margin) && s.margin > 0 && !!r && r.settings.marginIsPerUnitConfirmed === true && lineOk;
+    !!s && fin(s.portfolioValue) && s.portfolioValue >= 0 && fin(s.blockedAmount) && s.blockedAmount >= 0 && fin(s.margin) && s.margin > 0 && !!r && r.settings.marginIsPerUnitConfirmed === true && lineOk && unitOk;
   add(
     "G5_ACCOUNT",
     accOk,
-    accOk ? "OK" : !s || !fin(s.portfolioValue) || !fin(s.blockedAmount) || !fin(s.margin) ? "پرتفو/مسدود/وجه تضمین خوانا نیست" : !r?.settings.marginIsPerUnitConfirmed ? "معنای وجه تضمین تأیید نشده" : !lineOk ? "مقدار هر خط صفحه با مدل هزینه نمی‌خواند" : "نامعتبر",
+    accOk ? "OK" : !s || !fin(s.portfolioValue) || !fin(s.blockedAmount) || !fin(s.margin) ? "پرتفو/مسدود/وجه تضمین خوانا نیست" : !r?.settings.marginIsPerUnitConfirmed ? "معنای وجه تضمین تأیید نشده" : !lineOk ? "مقدار هر خط صفحه با مدل هزینه نمی‌خواند" : !unitOk ? `«نوع پرتفو» ${s?.portfolioType === "HALF_UNIT" ? "نیم واحدی است (معنای آن تأیید نشده)" : "نامشخص است"} — فقط «یک واحدی» مجاز` : "نامعتبر",
   );
   const posOk = m.state === "ARMED_DEMO" && m.position === null && m.openCheckLock === null && m.latched.length === 0 && !i.storageError && !!s && s.blockedAmount === 0;
   add("G6_POSITION_KNOWN", posOk, posOk ? "OK" : `وضعیت ${m.state}${m.openCheckLock ? "، قفل بررسی بازشدن" : ""}${m.latched.length ? `، ${m.latched.join("،")}` : ""}${s && s.blockedAmount !== 0 ? `، مسدود ${s.blockedAmount ?? "نامشخص"}` : ""}`);
   const vol = r?.sizing.volume ?? null;
-  const volOk = fin(vol) && vol > 0 && !!s && fin(s.pageVolume) && Math.abs(s.pageVolume - vol) < 1e-9;
-  add("G7_VOLUME_MATCH", volOk, volOk ? "OK" : `صفحه ${s?.pageVolume ?? "نامشخص"} / محاسبه ${vol ?? "نامشخص"}`);
+  const quickOk = !!s && s.orderTab === "QUICK";
+  const volOk = fin(vol) && vol > 0 && !!s && fin(s.pageVolume) && Math.abs(s.pageVolume - vol) < 1e-9 && quickOk;
+  add("G7_VOLUME_MATCH", volOk, volOk ? "OK" : !quickOk && s ? `زبانهٔ «ثبت سفارش» ${s.orderTab === "ORDER" ? "«اوردر»" : "نامشخص"} است — فقط «سریع» مجاز` : `صفحه ${s?.pageVolume ?? "نامشخص"} / محاسبه ${vol ?? "نامشخص"}`);
   add("G8_OUNCE", !!s && s.ounceFreshness === "FRESH", s?.ounceFreshness ?? "UNKNOWN");
   const sig = i.signal;
   const netToman = sig && fin(vol) && fin(sig.expectedNetLines) ? sig.expectedNetLines * i.tomanPerLinePerVolume * vol : null;

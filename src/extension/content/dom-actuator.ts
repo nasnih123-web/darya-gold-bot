@@ -35,6 +35,7 @@ import type { RiskSettings } from "../../core/risk/profiles";
 import type { LogFn } from "../../core/execution/engine";
 import { checkUrl } from "./url-guard";
 import { verifyDemo } from "./demo-verify";
+import { readOrderCard, readPortfolioType } from "./observed-page";
 import { denyReason, inOrderCard, norm } from "./hints";
 import { isExtensionOwned } from "./page-reader";
 import { readVolume, validateControl, type ControlCalibration } from "./controls";
@@ -187,6 +188,12 @@ export class DomPageActuator implements PageActuator {
     if (vol === null || Math.abs(vol - req.volume) > 1e-9) return this.refuse("ENTRY", `حجم صفحه ${vol ?? "نامشخص"} ≠ حجم درخواست ${req.volume}`);
     const btn = this.sideButton(req.side);
     if ("why" in btn) return this.refuse("ENTRY", btn.why);
+    // 1.2.1: only the «سریع» tab of «ثبت سفارش» may be used, and only a «یک واحدی» portfolio (the meaning of
+    // «نیم واحدی» for margin / line value is not confirmed by the owner). Re-read from the page right now.
+    const tab = readOrderCard(this.d.doc).tab;
+    if (tab !== "QUICK") return this.refuse("ENTRY", `زبانهٔ «ثبت سفارش» «سریع» نیست (${tab})`);
+    const pt = readPortfolioType(this.d.doc);
+    if (pt !== "UNIT") return this.refuse("ENTRY", `«نوع پرتفو» «یک واحدی» نیست (${pt})`);
     if (this.d.settings().pageTpSlMode === "PRICE_LEVELS") {
       const lv = this.d.pageTpSlLevels(req);
       if (!lv) return this.refuse("ENTRY", "سطوح حد سود/ضرر قابل محاسبه نیست");

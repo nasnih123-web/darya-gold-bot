@@ -31,14 +31,14 @@
 <body>
 <div class="legacy-ext-panel"><span>ربات دموی مظنهٔ طلا</span> <span class="tag">فقط دمو</span></div>
 <header><nav>
-  <a href="#">دریاگلد</a> <button class="nav-dd" type="button">معاملات تعهدی</button> <button class="nav-dd" type="button">دمو</button>
+  <a href="#">دریاگلد</a> <button class="nav-dd" type="button">معاملات تعهدی</button> <button class="nav-dd active" type="button">دمو</button>
   <a href="#">قوانین</a> <a href="#">سوالات متداول</a> <a href="#">پنل کاربری</a>
 </nav></header>
 <div class="crumb"><a href="/market/demo">دمو معاملات مظنه</a></div>
 <main>
   <div class="col-right">
     <section class="order-card">
-      <div class="card-head"><h2>ثبت سفارش</h2><div class="kind"><button type="button">سریع</button><button type="button">اوردر</button></div></div>
+      <div class="card-head"><h2>ثبت سفارش</h2><div class="kind"><button type="button" class="t-quick active">سریع</button><button type="button" class="t-order">اوردر</button></div></div>
       <div class="live"><div><span>قیمت لحظه‌ای بازار</span></div><div><b id="fx-price">—</b> <small id="fx-spread">اسپرد: ۳</small></div></div>
       <div class="vol"><label>حجم</label><div><input id="fx-volume" placeholder="وارد کنید..."><button type="button" class="vol-plus">+</button><button type="button" class="vol-minus">−</button></div></div>
       <div class="tp"><label>حد سود</label><input class="tp-in" placeholder="وارد کنید..."></div>
@@ -50,7 +50,7 @@
       <div class="box"><span>موجودی کل</span><b id="fx-total">—</b></div>
       <div class="box"><span>ارزش پرتفو</span><b id="fx-portfolio">—</b></div>
       <div class="box"><span>پرتفوی مسدود</span><small>پس از بستن معامله آزاد می‌شود</small><b id="fx-blocked">—</b></div>
-      <div class="box"><span>نوع پرتفو</span><button type="button">یک واحدی</button><button type="button">نیم واحدی</button></div>
+      <div class="box"><span>نوع پرتفو</span><button type="button" class="pt-unit active">یک واحدی</button><button type="button" class="pt-half">نیم واحدی</button></div>
       <div class="box"><span>وجه تضمین</span><b id="fx-margin">—</b></div>
       <div class="box"><span>مقدار هر خط</span><b id="fx-line">—</b></div>
       <div class="pf-actions"><button type="button" class="pf-inc">افزایش پرتفو</button><button type="button" class="pf-dec">کاهش پرتفو</button><button type="button" class="pf-close">بستن</button></div>

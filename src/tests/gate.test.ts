@@ -22,6 +22,8 @@ const SNAP: PageSnapshot = {
   displayedSpreadLines: 3,
   lineValue: 23_000,
   ounceFreshness: "FRESH",
+  portfolioType: "UNIT",
+  orderTab: "QUICK",
 };
 const ARMED: MachineDoc = { ...INITIAL_MACHINE, state: "ARMED_DEMO", armedAtUtcMs: T };
 
@@ -69,6 +71,10 @@ describe("entry gate — all ten conditions", () => {
     ["G5_ACCOUNT", "portfolio unreadable", () => inputs({}, { portfolioValue: null })],
     ["G5_ACCOUNT", "margin semantics not confirmed", () => inputs({}, {}, { marginIsPerUnitConfirmed: false })],
     ["G5_ACCOUNT", "page line value disagrees with the cost model", () => inputs({}, { lineValue: 46_000 })],
+    ["G5_ACCOUNT", "«نوع پرتفو» نیم واحدی (meaning not confirmed)", () => inputs({}, { portfolioType: "HALF_UNIT" })],
+    ["G5_ACCOUNT", "«نوع پرتفو» unknown", () => inputs({}, { portfolioType: "UNKNOWN" })],
+    ["G7_VOLUME_MATCH", "«ثبت سفارش» tab «اوردر»", () => inputs({}, { orderTab: "ORDER" })],
+    ["G7_VOLUME_MATCH", "«ثبت سفارش» tab unknown", () => inputs({}, { orderTab: "UNKNOWN" })],
     ["G6_POSITION_KNOWN", "blocked amount not zero", () => inputs({}, { blockedAmount: 2_300_000 })],
     ["G6_POSITION_KNOWN", "not armed (dry run)", () => inputs({ machine: { ...ARMED, state: "DRY_RUN" } })],
     ["G6_POSITION_KNOWN", "phantom lock present", () => inputs({ machine: { ...ARMED, openCheckLock: { atUtcMs: T, blockedBefore: 0, blockedSeen: 0, portfolioBefore: 1, portfolioSeen: 1, candidate: {} as never } } })],
