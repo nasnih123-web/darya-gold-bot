@@ -295,6 +295,17 @@ export class TradeEngine {
     return this.lastGate;
   }
 
+  /**
+   * Independent gate evaluation used by the click executor IMMEDIATELY before an entry click: a fresh
+   * page snapshot, the machine treated as ARMED_DEMO without a position (locks, latched causes and
+   * emergency still count). Pure: does not change lastGate or any state.
+   */
+  gateForFreshEntry(snap: PageSnapshot | null, signal: EntrySignal | null): GateResult {
+    const view = snap ? this.d.risk.view(snap, this.costLines(snap), this.cost.tomanPerLinePerVolume) : null;
+    const machine = { ...this.m, state: "ARMED_DEMO" as const, position: null };
+    return evaluateEntryGate({ snap, machine, risk: view, signal, storageError: this.storageError, abnormalMarket: this.abnormalNow, priceSilenceLimitMs: this.priceSilenceLimitMs, tomanPerLinePerVolume: this.cost.tomanPerLinePerVolume, nowUtcMs: this.d.now() });
+  }
+
   // ───────────────────────────── entry ─────────────────────────────
 
   private async tryEnter(snap: PageSnapshot, signal: EntrySignal): Promise<void> {

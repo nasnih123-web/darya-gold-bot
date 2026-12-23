@@ -18,14 +18,17 @@
 import { elementText, isExtensionOwned, selectorFor } from "./page-reader";
 import { denyReason } from "./hints";
 
-export const CONTROL_FIELDS = ["buyButton", "sellButton", "volumeInput", "tradeCloseButton"] as const;
+export const CONTROL_FIELDS = ["buyButton", "sellButton", "volumeInput", "tpInput", "slInput"] as const;
+/** Pre-1.0 key: the old close-button fingerprint is NOT trusted under the 1.0 open-trades rules and is dropped on load (see open-trades.ts). */
+export const LEGACY_CONTROL_KEYS = ["tradeCloseButton"] as const;
 export type ControlField = (typeof CONTROL_FIELDS)[number];
 
 export const CONTROL_FIELD_FA: Readonly<Record<ControlField, string>> = {
   buyButton: "دکمهٔ خرید (فقط ذخیره)",
   sellButton: "دکمهٔ فروش (فقط ذخیره)",
   volumeInput: "ورودی حجم",
-  tradeCloseButton: "بستن معامله در ردیف (فقط ذخیره)",
+  tpInput: "ورودی «حد سود» سایت (اختیاری)",
+  slInput: "ورودی «حد ضرر» سایت (اختیاری)",
 };
 
 export interface ControlFingerprint {
@@ -33,7 +36,7 @@ export interface ControlFingerprint {
   readonly tag: string;
   /** Normalised own text (buttons) or empty for inputs; max 40 chars. */
   readonly text: string;
-  /** For tradeCloseButton: selector of the row-like container at pick time. */
+  /** Pre-1.0 close-button field; always null since 1.0 (the trade-row close button has its own calibration in open-trades.ts). */
   readonly rowSelector: string | null;
   readonly pickedAtUtcMs: number;
 }
@@ -63,9 +66,6 @@ export const CONTROL_STATUS_FA: Readonly<Record<ControlStatus, string>> = {
 };
 
 const PORTFOLIO_RE = /پرتفو|پرتفوی|portfolio/i;
-const ROW_SELECTOR = "tr, [role='row'], li, [class*='position' i]";
-/** A close button must say close («بستن»/close) or be an icon-only control (≤ 2 chars). */
-const CLOSE_TEXT_OK = (t: string): boolean => /بستن|close/i.test(t) || normText(t).length <= 2;
 
 export const normText = (s: string): string => s.replace(/[\s\u200c\u200f\u200e]+/g, " ").trim().slice(0, 40);
 
@@ -77,13 +77,12 @@ function isButtonLike(el: Element): boolean {
 }
 
 function kindOk(field: ControlField, el: Element): boolean {
-  if (field === "tradeCloseButton") return isButtonLike(el) && CLOSE_TEXT_OK(el.textContent ?? "");
-  if (field === "volumeInput") return el.tagName === "INPUT" && !["button", "submit", "checkbox", "radio", "hidden"].includes((el as HTMLInputElement).type);
+  if (field === "volumeInput" || field === "tpInput" || field === "slInput") return el.tagName === "INPUT" && !["button", "submit", "checkbox", "radio", "hidden"].includes((el as HTMLInputElement).type);
   return isButtonLike(el);
 }
 
 function textOf(field: ControlField, el: Element): string {
-  return field === "volumeInput" ? "" : normText(el.textContent ?? "");
+  return field === "volumeInput" || field === "tpInput" || field === "slInput" ? "" : normText(el.textContent ?? "");
 }
 
 /** Builds a fingerprint from a user-picked element, or a rejection status. */
@@ -91,16 +90,8 @@ export function fingerprintControl(field: ControlField, el: Element, nowUtcMs: n
   if (isExtensionOwned(el)) return { ok: false, status: "INSIDE_EXTENSION" };
   if (denyReason(el) !== null) return { ok: false, status: "PORTFOLIO_CLOSE" };
   if (!kindOk(field, el)) return { ok: false, status: "WRONG_KIND" };
-  let rowSelector: string | null = null;
-  if (field === "tradeCloseButton") {
-    const row = el.parentElement?.closest(ROW_SELECTOR) ?? null;
-    if (PORTFOLIO_RE.test(el.textContent ?? "") || (row && PORTFOLIO_RE.test(normText(row.textContent ?? "")) && !/معامله/.test(el.textContent ?? ""))) {
-      return { ok: false, status: "PORTFOLIO_CLOSE" };
-    }
-    if (!row) return { ok: false, status: "NO_ROW" };
-    rowSelector = selectorFor(row);
-  }
-  return { ok: true, fp: { selector: selectorFor(el), tag: el.tagName, text: textOf(field, el), rowSelector, pickedAtUtcMs: nowUtcMs } };
+  if (PORTFOLIO_RE.test(el.textContent ?? "")) return { ok: false, status: "PORTFOLIO_CLOSE" };
+  return { ok: true, fp: { selector: selectorFor(el), tag: el.tagName, text: textOf(field, el), rowSelector: null, pickedAtUtcMs: nowUtcMs } };
 }
 
 /** Re-validates a stored control. Returns a status only — never the element. */
@@ -120,21 +111,29 @@ export function validateControl(doc: Document, field: ControlField, fp: ControlF
   if (denyReason(el) !== null) return "PORTFOLIO_CLOSE"; // denylist wins over any stored fingerprint
   if (!kindOk(field, el)) return "WRONG_KIND";
   if (el.tagName !== fp.tag || textOf(field, el) !== fp.text) return "CHANGED";
-  if (field === "tradeCloseButton") {
-    if (PORTFOLIO_RE.test(el.textContent ?? "")) return "PORTFOLIO_CLOSE";
-    if (!el.parentElement?.closest(ROW_SELECTOR)) return "NO_ROW";
-  }
+  if (PORTFOLIO_RE.test(el.textContent ?? "")) return "PORTFOLIO_CLOSE";
   // A twin (same tag + same text) elsewhere on the page makes the choice uncertain.
-  if (fp.text && field !== "tradeCloseButton") {
+  if (fp.text) {
     const twins = Array.from(doc.getElementsByTagName(fp.tag)).filter((e) => !isExtensionOwned(e) && normText(e.textContent ?? "") === fp.text);
     if (twins.length > 1) return "AMBIGUOUS";
   }
   return "OK";
 }
 
-/** Reads (never writes) the numeric value of the calibrated volume input. */
-export function readVolume(doc: Document, fp: ControlFingerprint | undefined): number | null {
-  if (validateControl(doc, "volumeInput", fp) !== "OK" || !fp) return null;
+/** Drops pre-1.0 keys that are no longer trusted. */
+export function stripLegacyControls(c: ControlCalibration): { controls: ControlCalibration; dropped: string[] } {
+  const out: Record<string, ControlFingerprint> = {};
+  const dropped: string[] = [];
+  for (const [k, v] of Object.entries(c)) {
+    if ((CONTROL_FIELDS as readonly string[]).includes(k)) out[k] = v as ControlFingerprint;
+    else dropped.push(k);
+  }
+  return { controls: out as ControlCalibration, dropped };
+}
+
+/** Reads (never writes) the numeric value of a calibrated input (volume by default). */
+export function readVolume(doc: Document, fp: ControlFingerprint | undefined, field: "volumeInput" | "tpInput" | "slInput" = "volumeInput"): number | null {
+  if (validateControl(doc, field, fp) !== "OK" || !fp) return null;
   const el = doc.querySelector(fp.selector);
   if (!el) return null;
   const n = Number(elementText(el).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0)).replace(/[٫]/g, ".").trim());
@@ -144,6 +143,7 @@ export function readVolume(doc: Document, fp: ControlFingerprint | undefined): n
 export function isControlCalibration(x: unknown): x is ControlCalibration {
   if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
   for (const [k, v] of Object.entries(x)) {
+    if ((LEGACY_CONTROL_KEYS as readonly string[]).includes(k)) continue;
     if (!(CONTROL_FIELDS as readonly string[]).includes(k)) return false;
     if (typeof v !== "object" || v === null) return false;
     const f = v as Record<string, unknown>;

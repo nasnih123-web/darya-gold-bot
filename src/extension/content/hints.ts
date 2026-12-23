@@ -60,6 +60,11 @@ function inScope(doc: Document, el: Element, scope: RegExp | undefined): boolean
   });
 }
 
+/** True when `el` sits inside the «ثبت سفارش» (order entry) card. */
+export function inOrderCard(doc: Document, el: Element): boolean {
+  return inScope(doc, el, /^ثبت سفارش$/);
+}
+
 const isLeaf = (e: Element) => e.children.length === 0;
 /** A value element: one number, optionally with a currency word; no other text (so «اسپرد: ۳» is not the price). */
 export const isPureNumber = (text: string | null): boolean =>

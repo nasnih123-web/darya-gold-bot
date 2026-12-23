@@ -1,4 +1,4 @@
-// Security assertions for the read-only phase: scan shipped source for any trading/click path.
+// Security assertions (1.0): page actions exist only in the gated DomPageActuator; static scan of source and bundle.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { READ_FIELDS } from "../extension/content/page-reader";
@@ -15,25 +15,55 @@ function files(dir: string): string[] {
 const SRC = files("src");
 const strip = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
-const FORBIDDEN: Array<[string, RegExp]> = [
+const ACTUATOR = "src/extension/content/dom-actuator.ts";
+const rel = (f: string) => f.replace(/\\/g, "/");
+
+/** Patterns that act on the page. Allowed ONLY in the gated click executor (dom-actuator.ts). */
+const ACTING: Array<[string, RegExp]> = [
   ["programmatic click", /\.click\s*\(/],
   ["dispatchEvent", /\bdispatchEvent\s*\(/],
+  ["synthetic Event constructors", /new\s+(Event|MouseEvent|PointerEvent|KeyboardEvent|InputEvent|TouchEvent)\s*\(/],
+  ["native value setter", /getOwnPropertyDescriptor\([^)]*["']value["']\)/],
+];
+/** Patterns forbidden everywhere, including the executor. */
+const FORBIDDEN: Array<[string, RegExp]> = [
   ["execCommand", /\bexecCommand\s*\(/],
   ["form submit", /\.(requestSubmit|submit)\s*\(/],
-  ["synthetic input events", /new\s+(MouseEvent|PointerEvent|KeyboardEvent|InputEvent|TouchEvent)\s*\(/],
   ["programmatic focus", /\.focus\s*\(/],
-  ["value write to site inputs", /\.value\s*=[^=]/],
+  ["direct value write to site inputs", /\.value\s*=[^=]/],
   ["XMLHttpRequest", /\bXMLHttpRequest\b/],
   ["WebSocket", /\bWebSocket\b/],
   ["eval / Function", /\beval\s*\(|new\s+Function\s*\(/],
   ["password handling", /password/i],
   ["DaryaGold API endpoint", /daryagold\.com\/(api|v\d|graphql)/i],
+  ["real (non-demo) market path", /\/market\/(?!demo\/mazaneh)[a-z]/i],
 ];
 
-describe("read-only phase: no trading path in shipped source", () => {
+const act = strip(readFileSync(ACTUATOR, "utf8"));
+
+/** Body of a class method / function `name(` … up to the next top-level member (good enough for our files). */
+function body(code: string, signature: RegExp): string {
+  const m = signature.exec(code);
+  if (!m) return "";
+  const i = code.indexOf("{", m.index);
+  let depth = 0;
+  for (let j = i; j < code.length; j++) {
+    if (code[j] === "{") depth++;
+    else if (code[j] === "}" && --depth === 0) return code.slice(i, j + 1);
+  }
+  return code.slice(i);
+}
+
+describe("shipped source: page actions only through the gated DomPageActuator", () => {
   it("found source files to scan", () => expect(SRC.length).toBeGreaterThan(10));
+  for (const [name, re] of ACTING) {
+    it(`${name}: only in ${ACTUATOR}`, () => {
+      const hits = SRC.filter((f) => re.test(strip(readFileSync(f, "utf8")))).map(rel);
+      expect(hits.filter((f) => f !== ACTUATOR)).toEqual([]);
+    });
+  }
   for (const [name, re] of FORBIDDEN) {
-    it(`no ${name}`, () => {
+    it(`no ${name} anywhere`, () => {
       const hits = SRC.filter((f) => {
         const code = strip(readFileSync(f, "utf8"));
         // url-guard rejects credentials in URLs; it reads u.password but never handles user passwords.
@@ -44,35 +74,75 @@ describe("read-only phase: no trading path in shipped source", () => {
     });
   }
 
-  it("network fetch exists only in the service worker and only to the public ounce API", () => {
-    const withFetch = SRC.filter((f) => /\bfetch\s*\(/.test(strip(readFileSync(f, "utf8"))));
-    expect(withFetch.map((f) => f.replace(/\\/g, "/"))).toEqual(["src/extension/background/service-worker.ts"]);
-    const urls = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/https:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
-    for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com)/);
+  it("exactly ONE click call site, inside the private fire()", () => {
+    expect(act.match(/\.click\s*\(/g)).toHaveLength(1);
+    expect(body(act, /private fire\(/)).toMatch(/el\.click\(\)/);
+    expect(act.replace(body(act, /private fire\(/), "")).not.toMatch(/\.click\s*\(/);
   });
-
-  it("read-field calibration contains no trade controls", () => {
-    for (const f of READ_FIELDS) expect(f).not.toMatch(/buy|sell|volume|close|order/i);
+  it("fire() is called exactly twice: once in requestEntry, once in requestClose", () => {
+    expect(act.match(/this\.fire\(/g)).toHaveLength(2);
+    expect(body(act, /async requestEntry\(/).match(/this\.fire\(/g)).toHaveLength(1);
+    expect(body(act, /async requestClose\(/).match(/this\.fire\(/g)).toHaveLength(1);
   });
-
-  it("trade-control selectors are only stored/validated: every use in the controller goes to validateControl/readVolume/storage", () => {
-    const code = strip(readFileSync("src/extension/content/app.ts", "utf8"));
-    const uses = code.split("\n").filter((l) => /this\.controls\b/.test(l));
-    expect(uses.length).toBeGreaterThan(0);
-    for (const l of uses) expect(l).toMatch(/validateControl|readVolume|KEYS\.controls|this\.controls = (ctl|\{ \.\.\.this\.controls)|this\.controls\[f\] &&|= \{ \.\.\.this\.controls \};|controls: ControlCalibration/);
-    // Only controls.ts, hints.ts, app.ts and panel.ts know about control fields.
-    const knows = SRC.filter((f) => /CONTROL_FIELDS|buyButton|sellButton|tradeCloseButton/.test(strip(readFileSync(f, "utf8")))).map((f) => f.replace(/\\/g, "/")).sort();
-    expect(knows).toEqual(["src/extension/content/app.ts", "src/extension/content/controls.ts", "src/extension/content/hints.ts", "src/extension/panel/panel.ts"]);
+  it("requestEntry: common check → machine/armed/emergency → FRESH 10-condition gate → page volume → element → last page check + denylist → one click, in that order", () => {
+    const b = body(act, /async requestEntry\(/);
+    const order = ["this.commonCheck()", "this.sentEntries.has(", 'm.state !== "ENTRY_PENDING"', "m.armedAtUtcMs === null", "m.emergencyStop", "this.d.freshEntryGate(", "gate.checks.length !== 10", "readVolume(", "this.sideButton(", "const last = this.pageCheck()", "denyReason(btn.el)", "this.sentEntries.add(", "this.fire("];
+    const idx = order.map((t) => b.indexOf(t));
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect([...idx].sort((x, y) => x - y)).toEqual(idx);
   });
-
+  it("requestClose: common check → CLOSE_PENDING for this trade → one click per attempt → row re-identification → last page check + denylist → one click, in that order", () => {
+    const b = body(act, /async requestClose\(/);
+    const order = ["this.commonCheck()", 'm.state !== "CLOSE_PENDING"', "this.sentCloses.has(", "resolveTradeClose(", "const last = this.pageCheck()", "denyReason(el)", "this.sentCloses.add(", "this.fire("];
+    const idx = order.map((t) => b.indexOf(t));
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect([...idx].sort((x, y) => x - y)).toEqual(idx);
+  });
+  it("commonCheck requires readiness (permission declaration + close calibration + controls) and the exact URL + site demo heading", () => {
+    expect(body(act, /private commonCheck\(/)).toMatch(/this\.readiness\(\)[\s\S]*this\.pageCheck\(\)/);
+    const pc = body(act, /private pageCheck\(/);
+    expect(pc).toMatch(/checkUrl\(/);
+    expect(pc).toMatch(/verifyDemo\(/);
+    const rd = body(act, /readiness\(\): string\[\]/);
+    expect(rd).toMatch(/ownerPermissionDeclared !== true/);
+    expect(rd).toMatch(/isTradeCloseCalibration\(this\.d\.tradeClose\(\)\)/);
+  });
+  it("dispatchEvent / value setter only inside writeInput, which only runs in PRICE_LEVELS mode after the fresh gate", () => {
+    const w = body(act, /private writeInput\(/);
+    expect(act.match(/dispatchEvent\(/g)).toHaveLength(2);
+    expect(w.match(/dispatchEvent\(/g)).toHaveLength(2);
+    expect(act.match(/this\.writeInput\(/g)).toHaveLength(1);
+    const b = body(act, /async requestEntry\(/);
+    expect(b.indexOf("this.writeInput(")).toBeGreaterThan(b.indexOf("this.d.freshEntryGate("));
+    expect(b).toMatch(/pageTpSlMode === "PRICE_LEVELS"\)[\s\S]*this\.writeInput\(/);
+  });
+  it("the row-resolving function (returns an Element) is used only by the executor", () => {
+    const users = SRC.filter((f) => /resolveTradeClose\b/.test(strip(readFileSync(f, "utf8")))).map(rel).sort();
+    expect(users).toEqual(["src/extension/content/dom-actuator.ts", "src/extension/content/open-trades.ts"]);
+  });
   it("the control validator exposes a status, never an element", () => {
     const code = strip(readFileSync("src/extension/content/controls.ts", "utf8"));
     expect(code).toMatch(/export function validateControl\([^)]*\): ControlStatus/);
     expect(code).not.toMatch(/export function \w+\([^)]*\): (Element|HTMLElement|HTMLButtonElement)/);
   });
+  it("read-field calibration contains no trade controls", () => {
+    for (const f of READ_FIELDS) expect(f).not.toMatch(/buy|sell|volume|close|order/i);
+  });
 
-  it("built bundle (if present) also has no click/dispatch", () => {
-    for (const f of ["dist/content.js", "dist/background.js", "dist/popup.js"]) {
+  it("network fetch exists only in the service worker and only to the public ounce API", () => {
+    const withFetch = SRC.filter((f) => /\bfetch\s*\(/.test(strip(readFileSync(f, "utf8"))));
+    expect(withFetch.map(rel)).toEqual(["src/extension/background/service-worker.ts"]);
+    const urls = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/https:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
+    for (const u of urls) expect(u).toMatch(/^https:\/\/(api\.gold-api\.com\/price\/XAU|daryagold\.com)/);
+  });
+
+  it("built bundle (if present): exactly one click call site in content.js, none in background/popup; no execCommand", () => {
+    if (!existsSync("dist/content.js")) return;
+    const content = readFileSync("dist/content.js", "utf8");
+    expect(content.match(/\.click\s*\(/g) ?? []).toHaveLength(1);
+    expect(content.match(/\bdispatchEvent\s*\(/g) ?? []).toHaveLength(2);
+    expect(/\bexecCommand\s*\(/.test(content)).toBe(false);
+    for (const f of ["dist/background.js", "dist/popup.js"]) {
       if (!existsSync(f)) continue;
       const code = readFileSync(f, "utf8");
       expect(/\.click\s*\(/.test(code)).toBe(false);
@@ -82,21 +152,32 @@ describe("read-only phase: no trading path in shipped source", () => {
   });
 });
 
-describe("Phase 6: execution only through the PageActuator boundary, Noop in production", () => {
-  it("the only PageActuator implementation outside src/tests is NoopActuator", () => {
-    const impl = SRC.filter((f) => /implements\s+PageActuator/.test(strip(readFileSync(f, "utf8"))));
-    expect(impl.map((f) => f.replace(/\\/g, "/"))).toEqual(["src/core/execution/actuator.ts"]);
-    const code = strip(readFileSync("src/core/execution/actuator.ts", "utf8"));
-    expect(code.match(/class \w+ implements PageActuator/g)).toEqual(["class NoopActuator implements PageActuator"]);
-    expect(code).toMatch(/readonly canAct = false/);
+describe("execution only through the PageActuator boundary", () => {
+  it("PageActuator implementations: NoopActuator (actuator.ts) and DomPageActuator (dom-actuator.ts) only", () => {
+    const impl = SRC.filter((f) => /implements\s+PageActuator/.test(strip(readFileSync(f, "utf8")))).map(rel).sort();
+    expect(impl).toEqual(["src/core/execution/actuator.ts", ACTUATOR]);
+    expect(strip(readFileSync("src/core/execution/actuator.ts", "utf8")).match(/class \w+ implements PageActuator/g)).toEqual(["class NoopActuator implements PageActuator"]);
+    expect(act.match(/class \w+ implements PageActuator/g)).toEqual(["class DomPageActuator implements PageActuator"]);
+  });
+  it("DomPageActuator is constructed only in the content-script controller and handed only to the engine", () => {
+    const ctor = SRC.filter((f) => /new DomPageActuator\(/.test(strip(readFileSync(f, "utf8")))).map(rel);
+    expect(ctor).toEqual(["src/extension/content/app.ts"]);
+    const app = strip(readFileSync("src/extension/content/app.ts", "utf8"));
+    expect(app).not.toMatch(/Fixture/);
+    expect(app).not.toMatch(/this\.actuator\.request(Entry|Close)\(/);
+    expect(app).toMatch(/new TradeEngine\(\{[^}]*actuator: this\.actuator/);
+  });
+  it("the engine asks for an entry only in tryEnter, after the gate passed and ENTRY_PENDING (with counter) was persisted", () => {
+    const eng = strip(readFileSync("src/core/execution/engine.ts", "utf8"));
+    expect(eng.match(/actuator\.requestEntry\(/g)).toHaveLength(1);
+    const b = body(eng, /private async tryEnter\(/);
+    const i = [b.indexOf("if (!gate.ok)"), b.indexOf("if (dry)"), b.indexOf('this.go("ENTRY_PENDING"'), b.indexOf("actuator.requestEntry(")];
+    expect(i.every((x) => x >= 0)).toBe(true);
+    expect([...i].sort((x, y) => x - y)).toEqual(i);
+    expect(eng.match(/actuator\.requestClose\(/g)).toHaveLength(1);
   });
   it("production code never imports test fixtures", () => {
     for (const f of SRC) expect(strip(readFileSync(f, "utf8"))).not.toMatch(/from\s+["'][^"']*tests\//);
-  });
-  it("the content script wires only the NoopActuator", () => {
-    const app = strip(readFileSync("src/extension/content/app.ts", "utf8"));
-    expect(app).toMatch(/new NoopActuator\(\)/);
-    expect(app).not.toMatch(/Fixture/);
   });
   it("trade engine, gate and state machine are DOM-free", () => {
     for (const f of ["engine.ts", "gate.ts", "state.ts", "doc.ts", "doc-store.ts", "actuator.ts", "trade-record.ts"]) {

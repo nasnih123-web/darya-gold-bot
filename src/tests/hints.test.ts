@@ -52,17 +52,16 @@ describe("CLOSE-PORTFOLIO DENYLIST", () => {
   });
   it("it can never be calibrated as ANY control", () => {
     const d = doc();
-    for (const f of ["buyButton", "sellButton", "tradeCloseButton"] as const) {
-      expect(fingerprintControl(f, d.querySelector(".pf-close")!, 1)).toEqual({ ok: false, status: "PORTFOLIO_CLOSE" });
+    for (const f of ["buyButton", "sellButton", "volumeInput", "tpInput", "slInput"] as const) {
+      expect(fingerprintControl(f, d.querySelector(".pf-close")!, 1).ok).toBe(false);
     }
   });
-  it("a stored close-trade fingerprint that later resolves to the portfolio «بستن» is rejected on re-validation", () => {
+  it("the trade-row close button can never be the portfolio «بستن»; a stored fingerprint that later resolves to it is rejected", async () => {
+    const { fingerprintTradeClose } = await import("../extension/content/open-trades");
     const d = doc();
-    const r = fingerprintControl("tradeCloseButton", d.querySelector(".row-close")!, 1);
-    expect(r.ok).toBe(true);
-    // DOM change: the trade row disappears and the stored selector now points at nothing / something else.
+    expect(fingerprintTradeClose(d, d.querySelector(".pf-close")!, 1)).toEqual({ ok: false, status: "DENYLIST" });
+    expect(fingerprintTradeClose(d, d.querySelector(".row-close")!, 1).ok).toBe(true);
     const forged = { selector: ".pf-close", tag: "BUTTON", text: "بستن", rowSelector: null, pickedAtUtcMs: 1 };
-    expect(validateControl(d, "tradeCloseButton", forged)).toBe("PORTFOLIO_CLOSE");
     expect(validateControl(d, "buyButton", { ...forged })).toBe("PORTFOLIO_CLOSE");
   });
 });

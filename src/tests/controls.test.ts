@@ -16,13 +16,18 @@ describe("fingerprintControl", () => {
     expect(vol).toMatchObject({ ok: true, fp: { tag: "INPUT", text: "" } });
     expect(fingerprintControl("volumeInput", d.querySelector(".buy")!, 1)).toEqual({ ok: false, status: "WRONG_KIND" });
   });
-  it("rejects the PORTFOLIO close control and close buttons outside a row", () => {
+  it("rejects the PORTFOLIO close control as any control (the trade-row close button has its own calibration, see open-trades.test.ts)", () => {
     const d = doc();
-    expect(fingerprintControl("tradeCloseButton", d.querySelector(".close-portfolio")!, 1)).toEqual({ ok: false, status: "PORTFOLIO_CLOSE" });
-    const r = fingerprintControl("tradeCloseButton", d.querySelector(".close-trade")!, 1);
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.fp.rowSelector).toMatch(/tr/);
-    expect(fingerprintControl("tradeCloseButton", d.querySelector(".sell")!, 1)).toMatchObject({ ok: false });
+    for (const f of ["buyButton", "sellButton", "volumeInput", "tpInput", "slInput"] as const) expect(fingerprintControl(f, d.querySelector(".close-portfolio")!, 1).ok).toBe(false);
+    expect(fingerprintControl("buyButton", d.querySelector(".close-portfolio")!, 1)).toEqual({ ok: false, status: "PORTFOLIO_CLOSE" });
+  });
+  it("a pre-1.0 stored tradeCloseButton key is tolerated on load and stripped (must be recalibrated)", async () => {
+    const { stripLegacyControls } = await import("../extension/content/controls");
+    const legacy = { buyButton: { selector: ".buy", tag: "BUTTON", text: "خرید", rowSelector: null, pickedAtUtcMs: 1 }, tradeCloseButton: { selector: ".close-trade", tag: "BUTTON", text: "بستن معامله", rowSelector: "tr", pickedAtUtcMs: 1 } };
+    expect(isControlCalibration(legacy)).toBe(true);
+    const r = stripLegacyControls(legacy as never);
+    expect(Object.keys(r.controls)).toEqual(["buyButton"]);
+    expect(r.dropped).toEqual(["tradeCloseButton"]);
   });
   it("rejects extension-owned elements", () => {
     const d = doc();

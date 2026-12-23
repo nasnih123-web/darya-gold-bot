@@ -9,7 +9,9 @@
  *    calibrated fields, verify demo, poll the ounce snapshot from the service worker, evaluate
  *    halt reasons and render.
  *  - Leaving the path: unmount, stop observers, persist state.
- * This module contains no code path that clicks, focuses, types into or submits site controls.
+ * This module never clicks, focuses, types into or submits site controls itself. The only path
+ * that acts on the page is the DomPageActuator, which the engine calls after its gate and which
+ * re-checks every condition before its single click (spec §4, §12–§14).
  */
 import { realScheduler, type Scheduler } from "../../core/market-data/dedupe";
 import { classifyFreshness, type OunceSnapshot } from "../../core/market-data/ounce";
@@ -17,9 +19,11 @@ import type { FieldRead, FieldStatus, Freshness, MazanehSample } from "../../cor
 import { evaluateHalt, HALT_REASON_FA, type HaltReason } from "../../core/risk/halt";
 import { POSITION_STATES, type BotState } from "../../core/execution/state";
 import { TradeEngine } from "../../core/execution/engine";
-import { NoopActuator, NOOP_DETAIL_FA } from "../../core/execution/actuator";
+import type { EntryRequest } from "../../core/execution/actuator";
+import { DomPageActuator } from "./dom-actuator";
+import { fingerprintTradeClose, isTradeCloseCalibration, tradeCloseCalibrationStatus, TRADE_CLOSE_STATUS_FA, type TradeCloseCalibration } from "./open-trades";
 import { GATE_FA, HALT_CAUSE_FA, type EntrySignal, type PageSnapshot } from "../../core/execution/gate";
-import type { PositionPanelView } from "../panel/panel";
+import type { PickField, PositionPanelView } from "../panel/panel";
 import { KEYS, type TypedStore } from "../../storage/kv";
 import type { EventLevel, EventRecord } from "../../storage/history-db";
 import type { ChartData, Request, Response } from "../messages";
@@ -29,7 +33,7 @@ import { verifyDemo, type DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
 import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
-import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
+import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, stripLegacyControls, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
 import { RouteWatcher } from "./route-watcher";
 import { checkUrl, isAllowedUrl } from "./url-guard";
 import { MessageExecRepo, type ExecRepo } from "../../storage/exec-repo";
@@ -84,7 +88,7 @@ const STATE_FA: Readonly<Record<BotState, string>> = {
   STOPPED: "متوقف",
   COLLECTING: "در حال جمع‌آوری داده",
   DRY_RUN: "اجرای خشک (بدون کلیک)",
-  ARMED_DEMO: "دمو فعال — اجرای دمو هنوز فعال نشده (فاز ۷)",
+  ARMED_DEMO: "دموی فعال (اجرای خودکار فقط با برقراری همهٔ شرط‌ها)",
   ENTRY_PENDING: "درخواست ورود در جریان",
   OPEN_PENDING_CONFIRMATION: "در انتظار تأیید بازشدن از روی صفحه",
   OPEN: "موقعیت باز (تأییدشده با مبلغ مسدود)",
@@ -118,8 +122,10 @@ export class ContentApp {
   riskView: RiskView | null = null;
   calibration: Calibration = {};
   active = false;
-  pickingFor: ReadField | ControlField | null = null;
+  pickingFor: PickField | null = null;
   controls: ControlCalibration = {};
+  tradeClose: TradeCloseCalibration | null = null;
+  readonly actuator: DomPageActuator;
   controlStatus: Partial<Record<ControlField, ControlStatus>> = {};
   volume: number | null = null;
   storageOk = true;
@@ -174,8 +180,21 @@ export class ContentApp {
     this.priceSilenceLimitMs = deps.priceSilenceLimitMs ?? 120_000;
     this.store = new DocStore(deps.execRepo ?? new MessageExecRepo(deps.send), () => this.sched.now());
     this.risk = new RiskBook(this.store, () => this.sched.now(), (l, c, t) => this.log(l, c, t));
-    // Phase 6: the only actuator wired in production is the NoopActuator (no click executor exists).
-    this.engine = new TradeEngine({ store: this.store, risk: this.risk, actuator: new NoopActuator(), now: () => this.sched.now(), log: (l, c, t) => this.log(l, c, t), priceSilenceLimitMs: this.priceSilenceLimitMs });
+    // Phase 7: the demo click executor. It acts only after its own re-check of every gate (see dom-actuator.ts).
+    this.actuator = new DomPageActuator({
+      doc: deps.doc,
+      win: deps.win,
+      now: () => this.sched.now(),
+      machine: () => this.store.doc.machine,
+      settings: () => this.store.doc.settings,
+      controls: () => this.controls,
+      tradeClose: () => this.tradeClose,
+      demoIndicator: () => this.calibration.demoIndicator,
+      freshEntryGate: (req) => this.freshEntryGate(req),
+      pageTpSlLevels: (req) => this.pageTpSlLevels(req),
+      log: (l, c, t) => this.log(l, c, t),
+    });
+    this.engine = new TradeEngine({ store: this.store, risk: this.risk, actuator: this.actuator, now: () => this.sched.now(), log: (l, c, t) => this.log(l, c, t), priceSilenceLimitMs: this.priceSilenceLimitMs, strategyVersion: "latency-1.0.0-rc" });
     this.panel = new Panel(deps.doc, {
       onStart: () => void this.start(),
       onStop: () => void this.stop(),
@@ -208,7 +227,16 @@ export class ContentApp {
       const cal = await this.deps.kv.read(KEYS.calibration, isCalibration);
       if (cal) this.calibration = cal;
       const ctl = await this.deps.kv.read(KEYS.controls, isControlCalibration);
-      if (ctl) this.controls = ctl;
+      if (ctl) {
+        const { controls, dropped } = stripLegacyControls(ctl);
+        this.controls = controls;
+        if (dropped.length) {
+          await this.deps.kv.write(KEYS.controls, this.controls);
+          this.log("warn", "MIGRATE", "کالیبراسیون قدیمی «بستن معامله» با قواعد نسخهٔ 1.0 معتبر نیست و حذف شد؛ آن را داخل ردیف «معاملات باز» دوباره کالیبره کنید.");
+        }
+      }
+      const tc = await this.deps.kv.read(KEYS.tradeClose, isTradeCloseCalibration);
+      if (tc) this.tradeClose = tc;
       const legacy = await this.deps.kv.read(KEYS.botState, isPersistedBot);
       const loaded = await this.store.load(legacy);
       if (loaded.fromLegacy) this.log("info", "MIGRATE", "وضعیت ربات از نسخهٔ قبلی به پایگاه دادهٔ IndexedDB منتقل شد.");
@@ -411,6 +439,36 @@ export class ContentApp {
     };
   }
 
+  /**
+   * Called by the click executor immediately before an entry click: re-reads the page NOW and
+   * evaluates the ten-condition gate independently (machine treated as armed, no position).
+   */
+  freshEntryGate(req: EntryRequest) {
+    this.watcher.readNow();
+    this.demo = verifyDemo(this.deps.doc, this.deps.win.location.href, this.calibration.demoIndicator);
+    this.account = readAccount(this.deps.doc, this.calibration);
+    this.revalidateControls();
+    this.spread = readField(this.deps.doc, this.calibration.spread);
+    const sig = this.currentSignal();
+    return this.engine.gateForFreshEntry(this.snapshot(), sig && sig.direction === req.side ? sig : null);
+  }
+
+  /**
+   * PRICE_LEVELS mode only (opt-in, semantics of the site fields NOT confirmed by the owner):
+   * TP level = price ± (TP_net/line value + round-trip cost lines); SL level = price ∓ max(1, SL_net/line value − cost lines).
+   */
+  pageTpSlLevels(req: EntryRequest): { tp: number; sl: number } | null {
+    const price = this.lastRead && this.lastRead.status === "OK" ? this.lastRead.value : null;
+    const p = this.store.doc.settings.profiles[this.store.doc.settings.profileId];
+    const perLine = DEFAULT_COST_CONFIG.tomanPerLinePerVolume;
+    if (price === null || !(perLine > 0)) return null;
+    const cost = this.costLines();
+    const tpLines = Math.ceil(p.takeProfitToman / perLine + cost);
+    const slLines = Math.max(1, Math.floor(p.stopLossToman / perLine - cost));
+    const dir = req.side === "BUY" ? 1 : -1;
+    return { tp: price + dir * tpLines, sl: price - dir * slLines };
+  }
+
   /** Current strategy signal from the REAL-data analysis (null when none). */
   currentSignal(): EntrySignal | null {
     const a = this.analysis;
@@ -438,7 +496,7 @@ export class ContentApp {
     for (const f of CONTROL_FIELDS) {
       const was = prev[f];
       const now = next[f] as ControlStatus;
-      if (was !== undefined && was !== now && this.controls[f] && f !== "tradeCloseButton")
+      if (was !== undefined && was !== now && this.controls[f])
         this.log(now === "OK" ? "info" : "warn", "CONTROL_REVALIDATE", `اعتبارسنجی دوبارهٔ ${f}: ${CONTROL_STATUS_FA[now]}`);
     }
     this.controlStatus = next;
@@ -487,11 +545,11 @@ export class ContentApp {
     } catch {
       this.storageOk = false;
     }
-    this.log(failed.length ? "warn" : "info", "CALIBRATE_HINTS", `پیشنهاد خودکار: پذیرفته ${done.length} (${done.join("، ")})${failed.length ? ` — ناموفق: ${failed.join("، ")}` : ""}. دکمهٔ بستن معامله باید دستی و هنگام وجود معاملهٔ باز کالیبره شود.`);
+    this.log(failed.length ? "warn" : "info", "CALIBRATE_HINTS", `پیشنهاد خودکار: پذیرفته ${done.length} (${done.join("، ")})${failed.length ? ` — ناموفق: ${failed.join("، ")}` : ""}. دکمهٔ بستن معامله و ورودی‌های حد سود/ضرر سایت هرگز پیشنهاد نمی‌شوند؛ بستن معامله باید دستی و هنگام وجود معاملهٔ باز کالیبره شود.`);
     await this.tick();
   }
 
-  private beginPick(f: ReadField | ControlField): void {
+  private beginPick(f: PickField): void {
     this.pickingFor = f;
     this.renderNow();
   }
@@ -504,6 +562,21 @@ export class ContentApp {
     // Swallow the click so it never reaches the site during calibration.
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (field === "tradeClose") {
+      const r = fingerprintTradeClose(this.deps.doc, target, this.sched.now());
+      if (!r.ok) {
+        this.log("warn", "CALIBRATE_REJECT", `انتخاب دکمهٔ بستن معامله رد شد: ${TRADE_CLOSE_STATUS_FA[r.status]}`);
+        return;
+      }
+      this.tradeClose = r.cal;
+      this.pickingFor = null;
+      this.deps.kv.write(KEYS.tradeClose, this.tradeClose).catch(() => {
+        this.storageOk = false;
+      });
+      this.log("info", "CALIBRATED", `دکمهٔ بستن معامله در ردیف «معاملات باز» کالیبره شد (مسیر در ردیف ${r.cal.pathInRow.join("/")}، متن «${r.cal.text}»). هنگام بستن، دکمه در ردیف همان معامله دوباره شناسایی می‌شود.`);
+      void this.tick();
+      return;
+    }
     if ((CONTROL_FIELDS as readonly string[]).includes(field)) {
       const cf = field as ControlField;
       const r = fingerprintControl(cf, target, this.sched.now());
@@ -516,7 +589,7 @@ export class ContentApp {
       this.deps.kv.write(KEYS.controls, this.controls).catch(() => {
         this.storageOk = false;
       });
-      this.log("info", "CALIBRATED", `عنصر کنترلی فقط ذخیره شد (کلیک نمی‌شود): ${cf} → ${r.fp.selector}`);
+      this.log("info", "CALIBRATED", `عنصر کنترلی ذخیره شد (هنگام کالیبراسیون کلیک به سایت نرسید): ${cf} → ${r.fp.selector}`);
       void this.tick();
       return;
     }
@@ -597,6 +670,8 @@ export class ContentApp {
       analysis: this.analysis,
       risk: this.riskPanel(),
       pickingFor: this.pickingFor,
+      tradeClose: { ok: tradeCloseCalibrationStatus(this.tradeClose) === "OK", statusFa: TRADE_CLOSE_STATUS_FA[tradeCloseCalibrationStatus(this.tradeClose)] },
+      actuatorBlockersFa: this.actuator.readiness(),
       samplesRecorded: this.samplesThisSession,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),
     };
@@ -611,7 +686,7 @@ export class ContentApp {
       state: m.state,
       stateFa: STATE_FA[m.state],
       actuatorEnabled: this.engine.actuatorCanAct,
-      actuatorNoteFa: NOOP_DETAIL_FA,
+      actuatorNoteFa: this.actuator.readiness().join("؛ ") || "آماده",
       emergency: m.emergencyStop,
       armed: m.state === "ARMED_DEMO",
       canArm: m.state === "DRY_RUN",

@@ -344,7 +344,7 @@ describe("ContentApp lifecycle", () => {
     expect(Object.keys(app.calibration).sort()).toEqual(["blockedAmount", "demoIndicator", "lineValue", "margin", "mazanehPrice", "portfolioValue", "spread", "totalBalance"]);
     expect(app.controls.buyButton?.text).toBe("خرید");
     expect(app.controls.sellButton?.text).toBe("فروش");
-    expect(app.controls.tradeCloseButton).toBeUndefined();
+    expect(app.tradeClose).toBeNull(); // never suggested automatically
     expect(app.demo.verified).toBe(true);
     expect(app.lastRead?.value).toBe(52696);
     for (const fp of Object.values(app.controls)) expect(dom.window.document.querySelector(fp!.selector)!.classList.contains("pf-close")).toBe(false);
@@ -432,14 +432,14 @@ describe("Phase 5 account/risk section (integration, FIXTURE page = §10 example
   });
 });
 
-describe("Phase 6 controls in the panel (integration, NoopActuator)", () => {
+describe("controls in the panel (integration, DomPageActuator not ready)", () => {
   const press = (app: ContentApp, text: string) => {
     const b = Array.from(app.panel.shadowForTests!.querySelectorAll("button")).find((x) => (x.textContent ?? "").startsWith(text));
     if (!b) throw new Error(`button not found: ${text}`);
     b.click();
   };
 
-  it("start → dry run → explicit arm (typed «دمو»); arm/close are labelled Phase 7 and nothing reaches the site", async () => {
+  it("start → dry run → explicit arm is REFUSED while the executor is not ready (no owner declaration, no close-button calibration); nothing reaches the site", async () => {
     const dom = page();
     const doc = dom.window.document;
     const backend = new MemoryBackend();
@@ -449,7 +449,9 @@ describe("Phase 6 controls in the panel (integration, NoopActuator)", () => {
     let siteClicks = 0;
     for (const sel of [".buy", ".sell"]) doc.querySelector(sel)!.addEventListener("click", () => (siteClicks += 1));
     const text = () => app.panel.shadowForTests!.textContent ?? "";
-    expect(text()).toContain("اجراکنندهٔ کلیک وصل نیست");
+    expect(text()).toContain("اجرای دمو آماده نیست");
+    expect(text()).toContain("اعلام مالک دربارهٔ اجازهٔ کتبی");
+    expect(text()).toContain("بستن معامله» در ردیف «معاملات باز» کالیبره نشده");
     await app.start();
     expect(app.state).toBe("COLLECTING");
     await app.dryRun();
@@ -460,14 +462,15 @@ describe("Phase 6 controls in the panel (integration, NoopActuator)", () => {
     press(app, "فعال‌سازی صریح اجرای خودکار در دمو");
     await flush();
     await flush();
-    expect(app.state).toBe("ARMED_DEMO");
-    expect(app.events.some((e) => e.text.includes("اجراکنندهٔ کلیک وصل نیست"))).toBe(true);
-    // a strategy signal while armed: the gate is evaluated, nothing is clicked
+    expect(app.state).toBe("DRY_RUN");
+    expect(app.events.some((e) => e.text.includes("فعال‌سازی دمو ممکن نیست"))).toBe(true);
+    // a strategy signal in dry run: the gate is evaluated, nothing is clicked, real counter untouched
     app.analysis = { computedAtUtcMs: 1, decision: { direction: "BUY", expectedNetLines: 30, expiresAtUtcMs: Number.MAX_SAFE_INTEGER, costLines: 12, safetyMarginLines: 4, rejectionsFa: [], mode: "DRY_RUN_ONLY" }, lag: { lagSec: 60, reasonsFa: [], confidence: "OK", validEvents: 0, intervalSec: null, publicationCadenceSec: null, quantizationSdSec: null, deliveryDelaySec: null }, fair: null, qualityWarningsFa: [], ounceRows: 0, mazanehRows: 0 } as unknown as LiveAnalysis;
     await app.tick();
     expect(app.engine.lastGate?.ok).toBe(false); // margin semantics unconfirmed, volume unreadable, …
     expect(app.engine.lastGate?.failed).toEqual(expect.arrayContaining(["G5_ACCOUNT", "G7_VOLUME_MATCH"]));
     expect(app.risk.ledger.demoExecutions).toBe(0);
+    expect(app.actuator.clicks).toBe(0);
     expect(siteClicks).toBe(0);
     expect(text()).toContain("دروازهٔ ۱۰ شرطی پیش از اقدام");
     press(app, "توقف اضطراری");

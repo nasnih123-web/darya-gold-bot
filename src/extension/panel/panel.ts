@@ -4,7 +4,8 @@
  *  - panel text can never be read as a site demo sign or a site price,
  *  - site CSS does not leak in.
  * Unreadable values are shown as «نامشخص», never as a fabricated zero (spec §15).
- * Contains NO trade controls in this phase.
+ * Phase 7: the panel never clicks the site itself. Arm/close requests go to the engine, whose
+ * executor (DomPageActuator) re-checks every gate before its single click.
  */
 import { EXT_HOST_ID, EXT_OWNED_ATTR, READ_FIELD_FA, READ_FIELDS, type ReadField } from "../content/page-reader";
 import { PANEL_CSS } from "./panel-css";
@@ -73,6 +74,8 @@ export interface PositionPanelView {
   readonly latchedFa: readonly string[];
 }
 
+export type PickField = ReadField | ControlField | "tradeClose";
+
 export interface PanelView {
   readonly botStateFa: string;
   readonly position: PositionPanelView;
@@ -96,7 +99,11 @@ export interface PanelView {
   readonly chart: ChartData | null;
   readonly analysis: LiveAnalysis | null;
   readonly risk: RiskPanelView | null;
-  readonly pickingFor: ReadField | ControlField | null;
+  readonly pickingFor: PickField | null;
+  /** Trade-row close button calibration status (Persian) and whether it is usable. */
+  readonly tradeClose: { readonly ok: boolean; readonly statusFa: string };
+  /** Static reasons why the demo executor cannot act (empty ⇒ ready; still gated per click). */
+  readonly actuatorBlockersFa: readonly string[];
   readonly samplesRecorded: number;
   readonly events: readonly { readonly time: string; readonly level: "info" | "warn" | "error"; readonly text: string }[];
 }
@@ -111,7 +118,7 @@ export interface PanelActions {
   onCloseRetry(): void;
   onStop(): void;
   onEmergency(): void;
-  onPick(field: ReadField | ControlField): void;
+  onPick(field: PickField): void;
   onSuggest(): void;
   onProfile(id: ProfileId): void;
   onDailyReset(): void;
@@ -249,7 +256,8 @@ export class Panel {
     const st = el(d, "div", P.emergency || P.state === "HALTED" || P.state === "RECOVERY_REQUIRED" || P.state === "UNKNOWN" ? "state bad" : P.state === "STOPPED" ? "state warn" : "state ok");
     st.append(el(d, "span", "", `ماشین حالت: ${P.stateFa} (${P.state})${P.emergency ? " · توقف اضطراری فعال" : ""}`));
     box.append(st);
-    if (!P.actuatorEnabled) box.append(el(d, "div", "noop", `⛔ ${P.actuatorNoteFa} — دکمه‌های فعال‌سازی دمو و بستن هیچ کلیکی روی سایت انجام نمی‌دهند.`));
+    if (!P.actuatorEnabled) box.append(el(d, "div", "noop", `⛔ اجرای دمو آماده نیست: ${P.actuatorNoteFa} — فعال‌سازی دمو رد می‌شود و هیچ کلیکی روی سایت انجام نمی‌شود.`));
+    else box.append(el(d, "div", "state warn", "اجراکنندهٔ دمو آماده است: فقط پس از فعال‌سازی صریح، با برقراری همهٔ ۱۰ شرط درست پیش از هر کلیک، یک کلیک در هر اقدام و فقط در بازار دموی مظنه. نتیجه فقط از روی «پرتفوی مسدود» صفحه تأیید می‌شود."));
     const row = el(d, "div", "actions");
     const btn = (text: string, cls: string, fn: () => void, enabled = true) => {
       const x = el(d, "button", cls, text);
@@ -269,7 +277,7 @@ export class Panel {
     box.append(row);
     const arm = el(d, "div", "actions");
     if (P.armed) {
-      const x = el(d, "button", "", `غیرفعال‌سازی دمو (${P.actuatorNoteFa})`);
+      const x = el(d, "button", "", "غیرفعال‌سازی دمو (بازگشت به اجرای خشک)");
       x.type = "button";
       x.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -281,7 +289,7 @@ export class Panel {
       ack.type = "text";
       ack.setAttribute("placeholder", "برای فعال‌سازی «دمو» را تایپ کنید");
       ack.setAttribute("aria-label", "تأیید فعال‌سازی دمو");
-      const x = el(d, "button", "danger", `فعال‌سازی صریح اجرای خودکار در دمو — ${P.actuatorNoteFa}`);
+      const x = el(d, "button", "danger", P.actuatorEnabled ? "فعال‌سازی صریح اجرای خودکار در دمو (فقط دمو)" : `فعال‌سازی صریح اجرای خودکار در دمو — آماده نیست`);
       x.type = "button";
       if (!P.canArm) x.disabled = true;
       x.addEventListener("click", (e) => {
@@ -304,7 +312,7 @@ export class Panel {
     };
     rb("بررسی دوبارهٔ بازشدن از روی صفحه", P.canRecheckOpen ? "danger" : "", () => this.actions.onRecheckOpen(), P.canRecheckOpen);
     rb("بررسی دوبارهٔ وضعیت موقعیت", "", () => this.actions.onRecheck(), P.canRecheck);
-    rb(`تلاش مجدد کنترل‌شده برای بستن — ${P.actuatorNoteFa}`, "", () => this.actions.onCloseRetry(), P.canClose);
+    rb(P.actuatorEnabled ? "بستن کنترل‌شده / تلاش مجدد کنترل‌شده (یک کلیک)" : "بستن کنترل‌شده — اجراکننده آماده نیست", "", () => this.actions.onCloseRetry(), P.canClose);
     box.append(rec);
     if (P.lock) box.append(el(d, "div", "state bad", `ورود قبلی از روی صفحه تأیید نشد: مسدود ${fa(P.lock.blockedBefore)} → ${fa(P.lock.blockedSeen)}، پرتفو ${fa(P.lock.portfolioBefore)} → ${fa(P.lock.portfolioSeen)}. معاملهٔ تازه متوقف است.`));
     if (P.position) {
@@ -374,6 +382,29 @@ export class Panel {
     if (st.marginIsPerUnitConfirmed) mc.setAttribute("checked", "");
     mrow.append(mc, el(d, "small", "", " تأیید می‌کنم «وجه تضمین» صفحه مبلغ لازم برای «حجم ۱» است (خودم روی صفحهٔ واقعی بررسی کرده‌ام)."));
     box.append(mrow);
+    const prow = el(d, "label", "row");
+    const pc = el(d, "input");
+    pc.type = "checkbox";
+    pc.className = "owner-permission";
+    if (st.ownerPermissionDeclared) pc.setAttribute("checked", "");
+    prow.append(pc, el(d, "small", "", " اعلام مالک (USER_DECLARED): اجازهٔ کتبی پشتیبانی دریاگلد برای اتوماسیون در حساب دمو را دارم. این اعلام شخص من است؛ سند آن توسط سازندگان افزونه دیده نشده است. بدون این تیک هیچ کلیکی انجام نمی‌شود."));
+    box.append(prow);
+    const sel = (cls: string, label: string, opts: readonly (readonly [string, string])[], cur: string): HTMLSelectElement => {
+      const row = el(d, "label", "row");
+      row.append(el(d, "small", "", label));
+      const x = el(d, "select", cls);
+      for (const [v, t] of opts) {
+        const o = el(d, "option", "", t);
+        o.setAttribute("value", v);
+        if (v === cur) o.setAttribute("selected", "");
+        x.append(o);
+      }
+      row.append(x);
+      box.append(row);
+      return x;
+    };
+    const ac = sel("after-close", "پس از بسته‌شدن تأییدشدهٔ معامله (تصمیم مالک هنوز اعلام نشده)", [["DRY_RUN", "بازگشت به اجرای خشک (پیش‌فرض، امن‌تر)"], ["STAY_ARMED", "ماندن در حالت دموی فعال (با دورهٔ آرامش)"]], st.afterClose);
+    const tm = sel("page-tpsl", "حد سود/ضرر در فیلدهای سایت", [["OFF", "دست نزن (پیش‌فرض؛ حد سود/ضرر فقط داخلی)"], ["PRICE_LEVELS", "نوشتن سطح قیمت (معنای فیلد تأیید نشده)"]], st.pageTpSlMode);
     const save = el(d, "button", "go", "ذخیرهٔ تنظیمات");
     save.type = "button";
     save.addEventListener("click", (e) => {
@@ -394,6 +425,9 @@ export class Panel {
         maxHoldMs: (num("maxHoldMin") ?? Number.NaN) * 60_000,
         tradingDayTimeZone: (inputs.get("tz")?.value ?? "").trim(),
         marginIsPerUnitConfirmed: mc.checked,
+        ownerPermissionDeclared: pc.checked,
+        afterClose: ac.value === "STAY_ARMED" ? "STAY_ARMED" : "DRY_RUN",
+        pageTpSlMode: tm.value === "PRICE_LEVELS" ? "PRICE_LEVELS" : "OFF",
         profiles: { ...st.profiles, [p.id]: { ...p, takeProfitToman: tp ?? Number.NaN, stopLossToman: sl ?? Number.NaN } },
       };
       this.actions.onSettings(patch);
@@ -410,7 +444,7 @@ export class Panel {
     b.replaceChildren();
 
     const head = el(d, "div", "head");
-    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · بدون کلیک (فاز ۶)"));
+    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.0.0-rc"));
     b.append(head);
 
     const state = el(d, "div", v.halted ? "state bad" : "state ok");
@@ -555,7 +589,7 @@ export class Panel {
 
     const cal = el(d, "details", "cal");
     cal.append(el(d, "summary", "", "کالیبراسیون عناصر خواندنی"));
-    const pickLabel = v.pickingFor === null ? null : (CONTROL_FIELDS as readonly string[]).includes(v.pickingFor) ? CONTROL_FIELD_FA[v.pickingFor as ControlField] : READ_FIELD_FA[v.pickingFor as ReadField];
+    const pickLabel = v.pickingFor === null ? null : v.pickingFor === "tradeClose" ? "دکمهٔ بستن معامله داخل ردیف «معاملات باز»" : (CONTROL_FIELDS as readonly string[]).includes(v.pickingFor) ? CONTROL_FIELD_FA[v.pickingFor as ControlField] : READ_FIELD_FA[v.pickingFor as ReadField];
     cal.append(el(d, "p", "hint", pickLabel ? `روی «${pickLabel}» در صفحه کلیک کنید (کلیک به سایت نمی‌رسد؛ Esc برای لغو).` : "دکمه را بزنید و سپس روی همان عنصر در صفحهٔ سایت کلیک کنید."));
     const sug = el(d, "button", "go", "پیشنهاد خودکار از برچسب‌های صفحه (با اعتبارسنجی)");
     sug.type = "button";
@@ -575,7 +609,7 @@ export class Panel {
       picks.append(x);
     }
     cal.append(picks);
-    cal.append(el(d, "p", "hint", "عناصر کنترلی — در این نسخه فقط ذخیره و پس از هر تغییر صفحه دوباره اعتبارسنجی می‌شوند؛ هیچ‌گاه کلیک نمی‌شوند:"));
+    cal.append(el(d, "p", "hint", "عناصر کنترلی — هنگام کالیبراسیون کلیک به سایت نمی‌رسد؛ فقط اجراکنندهٔ دمو، پس از همهٔ شرط‌ها و اعتبارسنجی دوباره درست پیش از کلیک، از آن‌ها استفاده می‌کند:"));
     const ctl = el(d, "div", "picks");
     for (const f of CONTROL_FIELDS) {
       const ok = v.controls[f] === "معتبر";
@@ -588,6 +622,18 @@ export class Panel {
       ctl.append(x);
     }
     cal.append(ctl);
+    const tc = el(d, "button", v.tradeClose.ok ? "set" : "danger", `بستن معامله در ردیف «معاملات باز»: ${v.tradeClose.statusFa}`);
+    tc.type = "button";
+    tc.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.actions.onPick("tradeClose");
+    });
+    cal.append(tc, el(d, "p", "hint", "این دکمه هرگز خودکار پیشنهاد نمی‌شود. فقط وقتی یک معاملهٔ باز دارید (که خودتان باز کرده‌اید)، زبانهٔ «معاملات باز» را باز کنید و روی دکمهٔ بستن همان ردیف بزنید. دکمهٔ «بستن» کارت «پرتفوی شما» همیشه رد می‌شود. تا این کالیبراسیون انجام نشود، ورود خودکار هم ممنوع است."));
+    if (v.actuatorBlockersFa.length) {
+      const ul = el(d, "ul", "reasons");
+      for (const x of v.actuatorBlockersFa) ul.append(el(d, "li", "", `اجرای دمو: ${x}`));
+      cal.append(ul);
+    }
     cal.append(el(d, "p", "hint", `حجم خوانده‌شده از صفحه: ${fa(v.volume, 2)}`));
     b.append(cal);
 
@@ -595,6 +641,6 @@ export class Panel {
     const log = el(d, "div", "log");
     for (const ev of v.events) log.append(el(d, "div", `ev ${ev.level}`, `${ev.time} — ${ev.text}`));
     b.append(el(d, "h4", "", "گزارش رویدادها"), log);
-    b.append(el(d, "div", "foot", "سود تضمین‌شده‌ای وجود ندارد. این نسخه هیچ کلیک معاملاتی انجام نمی‌دهد (اجرای دمو فاز ۷ است). پیش از هر استفادهٔ خودکار اجازهٔ کتبی پشتیبانی سایت لازم است."));
+    b.append(el(d, "div", "foot", "سود تضمین‌شده‌ای وجود ندارد. فقط بازار دموی مظنه؛ هیچ قابلیت معاملهٔ واقعی وجود ندارد. اجرای خودکار دمو فقط با اعلام اجازهٔ کتبی پشتیبانی (توسط خود مالک)، فعال‌سازی صریح و برقراری همهٔ شرط‌ها. خطر محدودشدن حساب به‌سبب استفاده از ربات وجود دارد."));
   }
 }
