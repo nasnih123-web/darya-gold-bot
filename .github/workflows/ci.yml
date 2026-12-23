@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,22 +38,56 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Build
+      - name: Build (production)
         run: npm run build
       - name: Validate manifest / JSON / syntax
         run: npm run validate
-      - name: Unit tests (vitest + jsdom), including bundle safety scan
+      - name: Unit + integration tests (vitest + jsdom), including source and bundle safety scan
         run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=artifacts/junit.xml
       - name: Legacy tests (unchanged legacy/test_logic.js, run as CommonJS outside the ESM package)
         run: |
           cp -r legacy "$RUNNER_TEMP/legacy"
           cd "$RUNNER_TEMP/legacy" && node test_logic.js
-      - name: Package zip
-        run: npm run zip
+      - name: Package (Chrome ZIP, Edge ZIP, source ZIP, Persian docs, SHA256SUMS)
+        run: npm run package
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: E2E build (production + FIXTURE signal source; never packaged)
+        run: npm run build:e2e
+      - name: E2E — real Chromium (new headless) against the LOCAL FIXTURE page; packaged Chrome and Edge ZIPs must load
+        env:
+          PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS: "1"
+          E2E_PACKAGES: artifacts/unpacked/chrome,artifacts/unpacked/edge
+        run: npx playwright test
+      - name: Optional — try real Microsoft Edge (Linux) loading the Edge ZIP (result reported, never required)
+        id: edge
+        continue-on-error: true
+        env:
+          PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS: "1"
+          E2E_PACKAGES: artifacts/unpacked/edge
+          E2E_CHANNEL: msedge
+          E2E_REPORT: e2e-msedge
+        run: |
+          npx playwright install --with-deps msedge
+          npx playwright test -g "packaged extension loads"
+      - name: Record optional Edge outcome
+        if: always()
+        run: echo "msedge_outcome=${{ steps.edge.outcome }}" | tee artifacts/release/EDGE_REAL_BROWSER_OUTCOME.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: darya-gold-bot-extension
+          name: darya-gold-bot-1.0.0-rc
           path: |
-            artifacts/*.zip
+            artifacts/release/
             artifacts/junit.xml
-          if-no-files-found: error
+            artifacts/e2e-junit.xml
+            artifacts/e2e-results.json
+            artifacts/e2e-msedge-junit.xml
+            artifacts/e2e-msedge-results.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-traces
+          path: test-results/
+          if-no-files-found: ignore

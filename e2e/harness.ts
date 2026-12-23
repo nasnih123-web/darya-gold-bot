@@ -24,7 +24,8 @@ export interface Harness {
 export async function launch(extDir: string, query = ""): Promise<Harness> {
   const ext = resolve(extDir);
   const ctx = await chromium.launchPersistentContext("", {
-    channel: "chromium",
+    // "chromium" = Playwright's Chromium with the new headless mode (extensions supported). E2E_CHANNEL=msedge tries installed Microsoft Edge.
+    channel: process.env["E2E_CHANNEL"] ?? "chromium",
     headless: true,
     viewport: { width: 1500, height: 1000 },
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],

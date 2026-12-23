@@ -11,6 +11,6 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  reporter: [["list"], ["junit", { outputFile: "artifacts/e2e-junit.xml" }], ["json", { outputFile: "artifacts/e2e-results.json" }]],
+  reporter: [["list"], ["junit", { outputFile: `artifacts/${process.env["E2E_REPORT"] ?? "e2e"}-junit.xml` }], ["json", { outputFile: `artifacts/${process.env["E2E_REPORT"] ?? "e2e"}-results.json` }]],
   outputDir: "test-results",
 });
