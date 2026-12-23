@@ -10,12 +10,14 @@ export const EXT_HOST_ID = "dg-latency-bot-host";
 export const EXT_OWNED_ATTR = "data-dg-ext";
 
 /** Read-only fields available for calibration in Phase 1 (no trade controls). */
-export const READ_FIELDS = ["mazanehPrice", "totalBalance", "portfolioValue", "blockedAmount", "margin", "demoIndicator"] as const;
+export const READ_FIELDS = ["mazanehPrice", "spread", "totalBalance", "portfolioValue", "blockedAmount", "margin", "lineValue", "demoIndicator"] as const;
 export type ReadField = (typeof READ_FIELDS)[number];
 export type Calibration = Partial<Record<ReadField, string>>;
 
 export const READ_FIELD_FA: Readonly<Record<ReadField, string>> = {
   mazanehPrice: "قیمت مظنه",
+  spread: "اسپرد نمایش‌داده‌شده",
+  lineValue: "مقدار هر خط",
   totalBalance: "موجودی کل",
   portfolioValue: "ارزش پرتفو",
   blockedAmount: "مبلغ مسدود",
@@ -111,5 +113,7 @@ export function selectorFor(el: Element): string {
     }
     node = parent;
   }
+  // Anchor a structural path at <body> so it cannot match a look-alike subtree elsewhere.
+  if (node === el.ownerDocument.body) parts.unshift("body");
   return parts.join(" > ");
 }

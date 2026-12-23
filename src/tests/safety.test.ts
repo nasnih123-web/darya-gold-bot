@@ -59,10 +59,10 @@ describe("read-only phase: no trading path in shipped source", () => {
     const code = strip(readFileSync("src/extension/content/app.ts", "utf8"));
     const uses = code.split("\n").filter((l) => /this\.controls\b/.test(l));
     expect(uses.length).toBeGreaterThan(0);
-    for (const l of uses) expect(l).toMatch(/validateControl|readVolume|KEYS\.controls|this\.controls = (ctl|\{ \.\.\.this\.controls)|this\.controls\[f\] &&|controls: ControlCalibration/);
-    // Only controls.ts, app.ts and panel.ts know about control fields.
+    for (const l of uses) expect(l).toMatch(/validateControl|readVolume|KEYS\.controls|this\.controls = (ctl|\{ \.\.\.this\.controls)|this\.controls\[f\] &&|= \{ \.\.\.this\.controls \};|controls: ControlCalibration/);
+    // Only controls.ts, hints.ts, app.ts and panel.ts know about control fields.
     const knows = SRC.filter((f) => /CONTROL_FIELDS|buyButton|sellButton|tradeCloseButton/.test(strip(readFileSync(f, "utf8")))).map((f) => f.replace(/\\/g, "/")).sort();
-    expect(knows).toEqual(["src/extension/content/app.ts", "src/extension/content/controls.ts", "src/extension/panel/panel.ts"]);
+    expect(knows).toEqual(["src/extension/content/app.ts", "src/extension/content/controls.ts", "src/extension/content/hints.ts", "src/extension/panel/panel.ts"]);
   });
 
   it("the control validator exposes a status, never an element", () => {

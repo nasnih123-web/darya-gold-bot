@@ -16,6 +16,7 @@
  * row at that moment; the stored selector alone is never authoritative.
  */
 import { elementText, isExtensionOwned, selectorFor } from "./page-reader";
+import { denyReason } from "./hints";
 
 export const CONTROL_FIELDS = ["buyButton", "sellButton", "volumeInput", "tradeCloseButton"] as const;
 export type ControlField = (typeof CONTROL_FIELDS)[number];
@@ -57,7 +58,7 @@ export const CONTROL_STATUS_FA: Readonly<Record<ControlStatus, string>> = {
   INSIDE_EXTENSION: "متعلق به افزونه",
   CHANGED: "ساختار صفحه تغییر کرده — استفاده ممنوع",
   WRONG_KIND: "نوع عنصر نادرست",
-  PORTFOLIO_CLOSE: "شبیه «بستن پرتفو» — رد شد",
+  PORTFOLIO_CLOSE: "کنترل پرتفو/لغو سفارش (فهرست ممنوع) — رد شد",
   NO_ROW: "داخل ردیف معامله نیست",
 };
 
@@ -88,6 +89,7 @@ function textOf(field: ControlField, el: Element): string {
 /** Builds a fingerprint from a user-picked element, or a rejection status. */
 export function fingerprintControl(field: ControlField, el: Element, nowUtcMs: number): { ok: true; fp: ControlFingerprint } | { ok: false; status: ControlStatus } {
   if (isExtensionOwned(el)) return { ok: false, status: "INSIDE_EXTENSION" };
+  if (denyReason(el) !== null) return { ok: false, status: "PORTFOLIO_CLOSE" };
   if (!kindOk(field, el)) return { ok: false, status: "WRONG_KIND" };
   let rowSelector: string | null = null;
   if (field === "tradeCloseButton") {
@@ -115,6 +117,7 @@ export function validateControl(doc: Document, field: ControlField, fp: ControlF
   if (site.length === 0) return "MISSING";
   if (site.length > 1) return "AMBIGUOUS";
   const el = site[0] as Element;
+  if (denyReason(el) !== null) return "PORTFOLIO_CLOSE"; // denylist wins over any stored fingerprint
   if (!kindOk(field, el)) return "WRONG_KIND";
   if (el.tagName !== fp.tag || textOf(field, el) !== fp.text) return "CHANGED";
   if (field === "tradeCloseButton") {

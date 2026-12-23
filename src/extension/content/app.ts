@@ -23,6 +23,7 @@ import { Panel, type PanelView } from "../panel/panel";
 import { verifyDemo, type DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
+import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
 import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
 import { RouteWatcher } from "./route-watcher";
 import { isAllowedUrl } from "./url-guard";
@@ -127,6 +128,7 @@ export class ContentApp {
       onStop: () => void this.stop(),
       onEmergency: () => void this.emergency(),
       onPick: (f) => this.beginPick(f),
+      onSuggest: () => void this.applyHints(),
     });
     this.route = new RouteWatcher(deps.win, (href) => void this.onRoute(href));
     this.watcher = new PriceWatcher(deps.doc, () => this.calibration.mazanehPrice, {
@@ -311,6 +313,52 @@ export class ContentApp {
     }
     this.controlStatus = next;
     this.volume = readVolume(this.deps.doc, this.controls.volumeInput);
+  }
+
+  /**
+   * User-pressed «پیشنهاد خودکار»: proposes candidates from the text labels seen on the real page
+   * and stores only those that validate now. The trade-row close button is never suggested.
+   */
+  async applyHints(): Promise<void> {
+    const cal: Calibration = { ...this.calibration };
+    const ctl: ControlCalibration = { ...this.controls };
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const f of Object.keys(READ_HINTS) as ReadField[]) {
+      const c = findReadCandidate(this.deps.doc, f);
+      const r = c.ok ? readField(this.deps.doc, c.selector) : null;
+      if (c.ok && r && (r.status === "OK" || r.status === "DASH")) {
+        cal[f] = c.selector;
+        done.push(f);
+      } else failed.push(`${f}(${c.ok ? r?.status : c.reason})`);
+    }
+    const h = findDemoHeading(this.deps.doc);
+    if (h) {
+      const sel = selectorFor(h);
+      if (verifyDemo(this.deps.doc, this.deps.win.location.href, sel).verified) {
+        cal.demoIndicator = sel;
+        done.push("demoIndicator");
+      } else failed.push("demoIndicator");
+    } else failed.push("demoIndicator(LABEL_NOT_FOUND)");
+    for (const f of ["buyButton", "sellButton", "volumeInput"] as const) {
+      const c = findControlCandidate(this.deps.doc, f);
+      const el = c.ok ? this.deps.doc.querySelector(c.selector) : null;
+      const fp = el ? fingerprintControl(f, el, this.sched.now()) : null;
+      if (fp && fp.ok) {
+        ctl[f] = fp.fp;
+        done.push(f);
+      } else failed.push(`${f}(${c.ok ? (fp && !fp.ok ? fp.status : "MISSING") : c.reason})`);
+    }
+    this.calibration = cal;
+    this.controls = ctl;
+    try {
+      await this.deps.kv.write(KEYS.calibration, this.calibration);
+      await this.deps.kv.write(KEYS.controls, this.controls);
+    } catch {
+      this.storageOk = false;
+    }
+    this.log(failed.length ? "warn" : "info", "CALIBRATE_HINTS", `پیشنهاد خودکار: پذیرفته ${done.length} (${done.join("، ")})${failed.length ? ` — ناموفق: ${failed.join("، ")}` : ""}. دکمهٔ بستن معامله باید دستی و هنگام وجود معاملهٔ باز کالیبره شود.`);
+    await this.tick();
   }
 
   private beginPick(f: ReadField | ControlField): void {

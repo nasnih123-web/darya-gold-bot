@@ -38,6 +38,7 @@ export interface PanelActions {
   onStop(): void;
   onEmergency(): void;
   onPick(field: ReadField | ControlField): void;
+  onSuggest(): void;
 }
 
 const fa = (n: number | null, digits = 0): string =>
@@ -170,6 +171,13 @@ export class Panel {
     cal.append(el(d, "summary", "", "کالیبراسیون عناصر خواندنی"));
     const pickLabel = v.pickingFor === null ? null : (CONTROL_FIELDS as readonly string[]).includes(v.pickingFor) ? CONTROL_FIELD_FA[v.pickingFor as ControlField] : READ_FIELD_FA[v.pickingFor as ReadField];
     cal.append(el(d, "p", "hint", pickLabel ? `روی «${pickLabel}» در صفحه کلیک کنید (کلیک به سایت نمی‌رسد؛ Esc برای لغو).` : "دکمه را بزنید و سپس روی همان عنصر در صفحهٔ سایت کلیک کنید."));
+    const sug = el(d, "button", "go", "پیشنهاد خودکار از برچسب‌های صفحه (با اعتبارسنجی)");
+    sug.type = "button";
+    sug.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.actions.onSuggest();
+    });
+    cal.append(sug);
     const picks = el(d, "div", "picks");
     for (const f of READ_FIELDS) {
       const x = el(d, "button", v.calibration[f] ? "set" : "", `${READ_FIELD_FA[f]} ${v.calibration[f] ? "✓" : "—"}`);

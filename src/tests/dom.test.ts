@@ -9,6 +9,7 @@ import { KEYS, MemoryBackend, TypedStore } from "../storage/kv";
 import type { Request, Response } from "../extension/messages";
 import type { MazanehSample } from "../core/market-data/types";
 import type { Scheduler } from "../core/market-data/dedupe";
+import { FIXTURE_REAL_STRUCTURE_PAGE } from "./fixtures/real-structure-page";
 import { FIXTURE_CALIBRATION, FIXTURE_DEMO_PAGE, FIXTURE_NO_DEMO_PAGE } from "./fixtures/demo-page";
 
 const DEMO_URL = "https://daryagold.com/market/demo/mazaneh";
@@ -18,7 +19,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe("verifyDemo", () => {
   it("verifies a short site-owned demo label on the exact path", () => {
     const d = page();
-    expect(verifyDemo(d.window.document, DEMO_URL)).toEqual({ verified: true, reason: "OK", evidence: "حساب دمو" });
+    expect(verifyDemo(d.window.document, DEMO_URL)).toEqual({ verified: true, reason: "OK", evidence: "دمو معاملات مظنه" });
   });
   it("fails on any other URL even if the demo label exists", () => {
     const d = page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh");
@@ -33,7 +34,7 @@ describe("verifyDemo", () => {
     const doc = d.window.document;
     const host = doc.createElement("div");
     host.id = EXT_HOST_ID;
-    host.innerHTML = "<span>دمو</span><span>حساب دمو</span>";
+    host.innerHTML = "<span>دمو</span><h1>دمو معاملات مظنه</h1>";
     doc.body.appendChild(host);
     const other = doc.createElement("span");
     other.setAttribute(EXT_OWNED_ATTR, "x");
@@ -319,6 +320,21 @@ describe("ContentApp lifecycle", () => {
     doc.querySelector(".buy")!.textContent = "خرید سریع";
     await app.tick();
     expect(app.controlStatus.buyButton).toBe("CHANGED");
+    await app.dispose();
+  });
+
+  it("«پیشنهاد خودکار» on the real-structure FIXTURE stores validated hints, never the portfolio «بستن», never a trade-row close", async () => {
+    const dom = page(FIXTURE_REAL_STRUCTURE_PAGE);
+    const { app } = makeApp(dom);
+    await app.init();
+    await app.applyHints();
+    expect(Object.keys(app.calibration).sort()).toEqual(["blockedAmount", "demoIndicator", "lineValue", "margin", "mazanehPrice", "portfolioValue", "spread", "totalBalance"]);
+    expect(app.controls.buyButton?.text).toBe("خرید");
+    expect(app.controls.sellButton?.text).toBe("فروش");
+    expect(app.controls.tradeCloseButton).toBeUndefined();
+    expect(app.demo.verified).toBe(true);
+    expect(app.lastRead?.value).toBe(52696);
+    for (const fp of Object.values(app.controls)) expect(dom.window.document.querySelector(fp!.selector)!.classList.contains("pf-close")).toBe(false);
     await app.dispose();
   });
 });

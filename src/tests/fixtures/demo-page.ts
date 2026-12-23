@@ -4,7 +4,7 @@
  * Used only in unit tests; never shipped to the operational panel.
  */
 export const FIXTURE_DEMO_PAGE = `<!doctype html><html lang="fa"><head><title>FIXTURE</title></head><body>
-<header><nav><span class="acct-kind">حساب دمو</span><a href="/market/mazaneh">بازار</a></nav></header>
+<header><nav><h1 class="acct-kind">دمو معاملات مظنه</h1><span class="menu">دمو</span><a href="/market/mazaneh">بازار</a></nav></header>
 <main>
   <div class="quote"><span id="mazaneh-price">۵۲٬۷۳۷</span></div>
   <section class="account">
