@@ -1,0 +1,183 @@
+<!doctype html>
+<!--
+  FIXTURE — LOCAL TEST PAGE for the real-Chromium E2E only. It is MODELLED on the owner's three
+  screenshots of https://daryagold.com/market/demo/mazaneh (2026-12-23): labels and layout are taken
+  from them; all markup, classes, scripts and numbers are INVENTED. It is NOT the real DOM (never
+  inspected) and its behaviour (blocked amount, open-trades row, close button) is a SIMULATION.
+  The «معاملات باز» row and its close button have never been seen on the real page; their shape
+  here is an assumption made only to exercise the extension's rules.
+  Served by Playwright under the test-only host mapping https://daryagold.com/market/demo/mazaneh.
+  Query parameters (ignored by the extension's URL guard): mode=noeffect (orders do nothing).
+-->
+<html lang="fa-IR" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>دموی معاملات مظنه طلا</title>
+<style>
+  body { font-family: sans-serif; background: #1b2350; color: #eee; margin: 0; }
+  header, .crumb, main { padding: 8px 16px; }
+  main { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 12px; }
+  section { background: #26306a; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  button { padding: 6px 10px; margin: 2px; }
+  .btn-buy { background: #1fbf8f; } .btn-sell { background: #f06292; }
+  .pf-close { background: #f06292; }
+  table { width: 100%; } th, td { text-align: right; padding: 4px; }
+  .tab[aria-selected="true"] { background: #1fbf8f; }
+  .modal { position: fixed; inset: 30% 30%; background: #000; padding: 20px; display: none; }
+  .legacy-ext-panel { position: fixed; top: 4px; left: 4px; background: #000; padding: 4px; }
+</style>
+</head>
+<body>
+<div class="legacy-ext-panel"><span>ربات دموی مظنهٔ طلا</span> <span class="tag">فقط دمو</span></div>
+<header><nav>
+  <a href="#">دریاگلد</a> <button class="nav-dd" type="button">معاملات تعهدی</button> <button class="nav-dd" type="button">دمو</button>
+  <a href="#">قوانین</a> <a href="#">سوالات متداول</a> <a href="#">پنل کاربری</a>
+</nav></header>
+<div class="crumb"><span>دمو معاملات مظنه</span></div>
+<main>
+  <div class="col-right">
+    <section class="order-card">
+      <div class="card-head"><h2>ثبت سفارش</h2><div class="kind"><button type="button">سریع</button><button type="button">اوردر</button></div></div>
+      <div class="live"><div><span>قیمت لحظه‌ای بازار</span></div><div><b id="fx-price">—</b> <small id="fx-spread">اسپرد: ۳</small></div></div>
+      <div class="vol"><label>حجم</label><div><input id="fx-volume" placeholder="وارد کنید..."><button type="button" class="vol-plus">+</button><button type="button" class="vol-minus">−</button></div></div>
+      <div class="tp"><label>حد سود</label><input class="tp-in" placeholder="وارد کنید..."></div>
+      <div class="sl"><label>حد ضرر</label><input class="sl-in" placeholder="وارد کنید..."></div>
+      <div class="actions"><button type="button" class="btn-buy">خرید</button><button type="button" class="btn-sell">فروش</button></div>
+    </section>
+    <section class="portfolio-card">
+      <div class="card-head"><h2>پرتفوی شما</h2></div>
+      <div class="box"><span>موجودی کل</span><b id="fx-total">—</b></div>
+      <div class="box"><span>ارزش پرتفو</span><b id="fx-portfolio">—</b></div>
+      <div class="box"><span>پرتفوی مسدود</span><small>پس از بستن معامله آزاد می‌شود</small><b id="fx-blocked">—</b></div>
+      <div class="box"><span>نوع پرتفو</span><button type="button">یک واحدی</button><button type="button">نیم واحدی</button></div>
+      <div class="box"><span>وجه تضمین</span><b id="fx-margin">—</b></div>
+      <div class="box"><span>مقدار هر خط</span><b id="fx-line">—</b></div>
+      <div class="pf-actions"><button type="button" class="pf-inc">افزایش پرتفو</button><button type="button" class="pf-dec">کاهش پرتفو</button><button type="button" class="pf-close">بستن</button></div>
+    </section>
+  </div>
+  <div class="col-mid">
+    <section class="chart"><div>MAZANEH/TMN · 1 · DaryaGold (نمودار در فیکسچر وجود ندارد)</div></section>
+    <section class="my-orders"><h2>سفارش‌های من</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" role="tab" data-tab="orders" aria-selected="true">اوردرها</button>
+        <button type="button" class="tab" role="tab" data-tab="open" aria-selected="false">معاملات باز</button>
+        <button type="button" class="tab" role="tab" data-tab="history" aria-selected="false">تاریخچه</button>
+      </div>
+      <div class="pane" data-pane="orders">
+        <table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت</th><th>زمان</th><th>حد سود</th><th>حد ضرر</th><th>لغو سفارش</th></tr></thead>
+        <tbody><tr class="pending"><td>خرید</td><td>۱</td><td>۵۲۶۰۰</td><td>۰۴:۰۰</td><td>-</td><td>-</td><td><button type="button" class="cancel-order">لغو سفارش</button></td></tr></tbody></table>
+      </div>
+      <div class="pane" data-pane="open" hidden>
+        <table><thead><tr><th>نوع</th><th>مقدار</th><th>قیمت ورود</th><th>زمان</th><th>سود/زیان</th><th>عملیات</th></tr></thead>
+        <tbody id="fx-open-rows"></tbody></table>
+        <p id="fx-open-empty">معامله‌ی بازی ندارید</p>
+      </div>
+      <div class="pane" data-pane="history" hidden><p>تاریخچه‌ای وجود ندارد</p></div>
+    </section>
+  </div>
+  <div class="col-left">
+    <section class="book"><h2>سفارش ها</h2>
+      <div class="row"><span>۵۲۷۱۴</span><span>۷</span></div>
+      <div class="mid"><span>قیمت لحظه‌ای</span><span id="fx-book-mid">۵۲۶۹۶</span></div>
+      <div class="row"><span>۵۲۶۹۳</span><span>۵</span></div>
+    </section>
+  </div>
+</main>
+<div class="modal" id="fx-modal"><p>آیا از بستن پرتفو مطمئن هستید؟</p><button type="button" class="m-cancel">انصراف</button><button type="button" class="m-ok">تأیید</button></div>
+<script>
+(() => {
+  const P = new URLSearchParams(location.search);
+  const MODE = P.get("mode") || "normal";
+  const MARGIN = 2300000, LINE = 23000;
+  const fx = (window.__fx = { mode: MODE, price: 52696, total: 995000000, portfolio: 100000000, blocked: 0, open: [], buyClicks: 0, sellClicks: 0, rowCloseClicks: 0, denied: [], log: [], seq: 0 });
+  const fa = (n) => Math.round(n).toLocaleString("fa-IR").replace(/,/g, "٬");
+  const toEn = (s) => String(s || "").replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0)).replace(/[٬,\s]/g, "").replace(/٫/g, ".");
+  const $ = (s) => document.querySelector(s);
+  function render() {
+    $("#fx-price").textContent = fa(fx.price);
+    $("#fx-book-mid").textContent = fa(fx.price + 2);
+    $("#fx-total").textContent = fa(fx.total) + " تومان";
+    $("#fx-portfolio").textContent = fa(fx.portfolio) + " تومان";
+    $("#fx-blocked").textContent = fa(fx.blocked) + " تومان";
+    $("#fx-margin").textContent = fa(MARGIN) + " تومان";
+    $("#fx-line").textContent = fa(LINE) + " تومان";
+    const tb = $("#fx-open-rows");
+    tb.replaceChildren();
+    for (const t of fx.open) {
+      const tr = document.createElement("tr");
+      tr.className = "open-trade";
+      tr.dataset.id = String(t.id);
+      const pnl = ((t.side === "BUY" ? fx.price - t.entry : t.entry - fx.price) - 3) * LINE * t.vol;
+      for (const v of [t.side === "BUY" ? "خرید" : "فروش", fa(t.vol), fa(t.entry), t.time, fa(pnl)]) {
+        const td = document.createElement("td");
+        td.textContent = v;
+        tr.appendChild(td);
+      }
+      const td = document.createElement("td");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "row-close";
+      b.textContent = "بستن";
+      b.addEventListener("click", () => closeTrade(t.id));
+      td.appendChild(b);
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    }
+    $("#fx-open-empty").hidden = fx.open.length > 0;
+  }
+  function order(side) {
+    if (side === "BUY") fx.buyClicks++; else fx.sellClicks++;
+    const vol = Number(toEn($("#fx-volume").value));
+    fx.log.push({ t: Date.now(), ev: "order", side, vol, tp: $(".tp-in").value, sl: $(".sl-in").value });
+    if (!(vol > 0) || MODE === "noeffect") return;
+    setTimeout(() => {
+      fx.open.push({ id: ++fx.seq, side, vol, entry: side === "BUY" ? fx.price + 3 : fx.price, time: new Date().toTimeString().slice(0, 5) });
+      fx.blocked += vol * MARGIN;
+      render();
+    }, 400);
+  }
+  function closeTrade(id) {
+    fx.rowCloseClicks++;
+    const i = fx.open.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    const t = fx.open[i];
+    fx.log.push({ t: Date.now(), ev: "close", id });
+    setTimeout(() => {
+      const pnl = ((t.side === "BUY" ? fx.price - t.entry : t.entry - fx.price)) * LINE * t.vol;
+      fx.open.splice(i, 1);
+      fx.blocked -= t.vol * MARGIN;
+      fx.portfolio += pnl;
+      fx.total += pnl;
+      render();
+    }, 400);
+  }
+  $(".btn-buy").addEventListener("click", () => order("BUY"));
+  $(".btn-sell").addEventListener("click", () => order("SELL"));
+  for (const [sel, name] of [[".pf-close", "PORTFOLIO_CLOSE"], [".pf-inc", "PORTFOLIO_INC"], [".pf-dec", "PORTFOLIO_DEC"], [".cancel-order", "CANCEL_ORDER"]]) {
+    $(sel).addEventListener("click", () => {
+      fx.denied.push(name);
+      if (name === "PORTFOLIO_CLOSE") $("#fx-modal").style.display = "block";
+    });
+  }
+  $(".m-cancel").addEventListener("click", () => ($("#fx-modal").style.display = "none"));
+  $(".m-ok").addEventListener("click", () => fx.denied.push("PORTFOLIO_CLOSE_CONFIRMED"));
+  for (const tab of document.querySelectorAll(".tab")) {
+    tab.addEventListener("click", () => {
+      for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-selected", String(t === tab));
+      for (const p of document.querySelectorAll(".pane")) p.hidden = p.dataset.pane !== tab.dataset.tab;
+    });
+  }
+  $(".vol-plus").addEventListener("click", () => ($("#fx-volume").value = String((Number(toEn($("#fx-volume").value)) || 0) + 1)));
+  $(".vol-minus").addEventListener("click", () => ($("#fx-volume").value = String(Math.max(0, (Number(toEn($("#fx-volume").value)) || 0) - 1))));
+  // FIXTURE price: a small deterministic walk so the price element keeps changing (fresh).
+  let k = 0;
+  setInterval(() => {
+    k++;
+    fx.price += [1, -1, 2, -1, 0, -1][k % 6];
+    render();
+  }, 1000);
+  render();
+})();
+</script>
+</body>
+</html>

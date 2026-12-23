@@ -4,3 +4,6 @@ artifacts/
 coverage/
 *.zip
 !legacy/**
+dist-e2e/
+test-results/
+playwright-report/
