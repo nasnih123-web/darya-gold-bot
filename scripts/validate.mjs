@@ -1,0 +1,32 @@
+// Validates every JSON file, the manifest's safety properties, built JS syntax and referenced files.
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const errors = [];
+const walk = (d) => readdirSync(d).flatMap((f) => {
+  const p = join(d, f);
+  if (["node_modules", ".git", "dist", "artifacts"].includes(f)) return [];
+  return statSync(p).isDirectory() ? walk(p) : [p];
+});
+for (const f of walk(".").filter((p) => p.endsWith(".json"))) {
+  try { JSON.parse(readFileSync(f, "utf8")); } catch (e) { errors.push(`invalid JSON: ${f}: ${e.message}`); }
+}
+const m = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+const check = (cond, msg) => { if (!cond) errors.push(msg); };
+check(m.manifest_version === 3, "manifest_version must be 3");
+check(m.version === pkg.version, `manifest version ${m.version} != package version ${pkg.version}`);
+check(JSON.stringify(m.permissions) === JSON.stringify(["storage"]), "permissions must be exactly [storage]");
+check(JSON.stringify(m.host_permissions) === JSON.stringify(["https://api.gold-api.com/*"]), "host_permissions must be only the ounce API");
+check(m.content_scripts?.length === 1 && JSON.stringify(m.content_scripts[0].matches) === JSON.stringify(["https://daryagold.com/*"]), "content script must match exactly https://daryagold.com/*");
+check(m.content_scripts?.[0]?.all_frames === false, "content script must not run in all frames");
+check(!("externally_connectable" in m) && !("web_accessible_resources" in m), "no externally_connectable / web_accessible_resources");
+check(m.background?.service_worker === "background.js", "service worker must be background.js");
+for (const f of [m.background.service_worker, ...m.content_scripts[0].js, m.action.default_popup]) check(existsSync(join("dist", f)), `missing dist file: ${f}`);
+for (const f of ["dist/content.js"]) {
+  try { execFileSync(process.execPath, ["--check", f]); } catch { errors.push(`syntax error in ${f}`); }
+}
+try { execFileSync(process.execPath, ["--input-type=module", "--check"], { input: readFileSync("dist/background.js") }); } catch { errors.push("syntax error in dist/background.js"); }
+if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
+console.log("validate ok: JSON, manifest safety properties, JS syntax, referenced files");

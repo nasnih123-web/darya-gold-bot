@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "DaryaGold Latency Bot (Demo, Read-only)",
+  "short_name": "DG Latency",
+  "version": "0.3.0",
+  "description": "Read-only research panel for the DaryaGold DEMO mazaneh market only. No trading clicks, no credentials, no real-market functionality.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.gold-api.com/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://daryagold.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "ربات تأخیر مظنه — فقط دمو، فقط‌خواندنی" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}
