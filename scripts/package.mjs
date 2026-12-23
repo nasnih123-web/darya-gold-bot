@@ -54,6 +54,7 @@ const docs = [
   ["docs/reports/FINAL_TEST_REPORT.md", "FINAL_TEST_REPORT.fa.md"],
   ["docs/reports/LIMITS_AND_RISKS.md", "LIMITS_AND_RISKS.fa.md"],
   ["docs/reports/MULTISITE_REALTIME.md", "MULTISITE_REALTIME.fa.md"],
+  ["docs/reports/REAL_PAGE_OBSERVATION_2026-12-24.md", "REAL_PAGE_OBSERVATION_2026-12-24.fa.md"],
 ];
 for (const [src, dst] of docs) if (existsSync(src)) cpSync(src, join(OUT, dst));
 const sums = readdirSync(OUT).filter((f) => f !== "SHA256SUMS").sort().map((f) => `${createHash("sha256").update(readFileSync(join(OUT, f))).digest("hex")}  ${f}`);
