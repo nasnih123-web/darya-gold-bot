@@ -192,8 +192,10 @@ export class TradeEngine {
     if (ack.trim() !== ARM_ACK_TEXT) return this.refuse(`برای فعال‌سازی آگاهانه باید «${ARM_ACK_TEXT}» تایپ شود.`);
     if (m.state !== "DRY_RUN") return this.refuse("فعال‌سازی دمو فقط از حالت اجرای خشک ممکن است.");
     if (m.emergencyStop || m.openCheckLock || m.latched.length || this.storageError) return this.refuse("با توقف اضطراری، قفل یا علت توقف فعال، فعال‌سازی دمو ممکن نیست.");
+    const blockers = this.d.actuator.readiness?.() ?? [];
+    if (blockers.length) return this.refuse(`فعال‌سازی دمو ممکن نیست: ${blockers.join("؛ ")}`);
     const ok = await this.go("ARMED_DEMO", "user: explicit demo arm", () => ({ armedAtUtcMs: this.d.now() }));
-    if (ok && !this.d.actuator.canAct) this.d.log("warn", "ARMED_NOOP", "حالت دمو فعال شد ولی اجرای دمو هنوز فعال نشده (فاز ۷): هیچ کلیکی انجام نمی‌شود و هر ورود با «ارسال نشد» برمی‌گردد.");
+    if (ok && !this.d.actuator.canAct) this.d.log("warn", "ARMED_NOOP", "حالت دمو فعال شد ولی اجراکنندهٔ کلیک وصل نیست: هیچ کلیکی انجام نمی‌شود و هر ورود با «ارسال نشد» برمی‌گردد.");
     return ok;
   }
 
@@ -608,10 +610,13 @@ export class TradeEngine {
     const toArmed = !external && !this.m.emergencyStop && this.m.armedAtUtcMs !== null && (from === "CLOSE_PENDING" || from === "CLOSED_PENDING_CONFIRMATION");
     // Contaminated profit is not credited against the daily loss cap; contaminated loss is.
     const counted = actual === null ? null : rec.actualPnlContaminated ? Math.min(0, actual) : actual;
+    // After-close behaviour is a user setting (owner question open); the default returns to DRY_RUN.
+    const stayArmed = toArmed && this.d.risk.settings.afterClose === "STAY_ARMED";
+    const target: BotState = stayArmed ? "ARMED_DEMO" : toArmed ? "DRY_RUN" : "HALTED";
     await this.go(
-      toArmed ? "ARMED_DEMO" : "HALTED",
+      target,
       `close confirmed by the page (${confirmation})`,
-      (m) => ({ position: null, armedAtUtcMs: toArmed ? m.armedAtUtcMs : null, latched: external ? [...new Set<LatchedCause>([...this.unlatchM(m), "FINANCIAL_MISMATCH"])] : this.unlatchM(m) }),
+      (m) => ({ position: null, armedAtUtcMs: stayArmed ? m.armedAtUtcMs : null, latched: external ? [...new Set<LatchedCause>([...this.unlatchM(m), "FINANCIAL_MISMATCH"])] : this.unlatchM(m) }),
       (l) => recordClosedTrade(l, counted, this.d.now()),
     );
     this.d.log(

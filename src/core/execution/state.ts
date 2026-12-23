@@ -77,12 +77,14 @@ export const TRANSITION_DOC: Readonly<Record<BotState, Readonly<Partial<Record<B
   },
   CLOSE_PENDING: {
     CLOSED_PENDING_CONFIRMATION: "actuator: SENT",
-    ARMED_DEMO: "page: blocked 0 (close confirmed) while armed, no emergency",
+    ARMED_DEMO: "page: blocked 0 (close confirmed) while armed, no emergency, setting afterClose = STAY_ARMED",
+    DRY_RUN: "page: blocked 0 (close confirmed) while armed, no emergency, setting afterClose = DRY_RUN (default, owner decision pending)",
     HALTED: "page: blocked 0 (close confirmed) with emergency / not armed",
     RECOVERY_REQUIRED: "page: blocked increased",
   },
   CLOSED_PENDING_CONFIRMATION: {
-    ARMED_DEMO: "page: blocked returned to 0 — trade finalized, still armed",
+    ARMED_DEMO: "page: blocked returned to 0 — trade finalized, still armed, setting afterClose = STAY_ARMED",
+    DRY_RUN: "page: blocked returned to 0 — trade finalized, setting afterClose = DRY_RUN (default)",
     HALTED: "page: blocked returned to 0 — trade finalized, emergency active",
     CLOSE_PENDING: "page: blocked not 0 by the deadline (partial or no effect)",
     RECOVERY_REQUIRED: "page: blocked increased / page unreadable at the deadline",

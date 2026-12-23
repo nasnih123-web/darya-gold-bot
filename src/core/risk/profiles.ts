@@ -100,7 +100,29 @@ export interface RiskSettings {
    */
   readonly marginIsPerUnitConfirmed: boolean;
   readonly tpSlOverride: TpSlOverride | null;
+  /**
+   * OWNER DECLARATION (USER_DECLARED, 2026-12-23): the owner states he holds written permission from
+   * DaryaGold support for automation. The document has not been seen by the developers. The demo
+   * click executor refuses to act unless the user ticks this box in the settings form; it is a
+   * declaration recorded with the user's own action, not a verified fact.
+   */
+  readonly ownerPermissionDeclared: boolean;
+  /**
+   * What happens after a demo trade is confirmed closed (owner question still open). Default is the
+   * safer choice: return to DRY_RUN (no further automatic entries until the user arms again).
+   */
+  readonly afterClose: "DRY_RUN" | "STAY_ARMED";
+  /**
+   * Whether the executor writes TP/SL into the SITE's «حد سود»/«حد ضرر» fields before the entry click.
+   * OFF (default): the site fields are left untouched; TP/SL stay internal (net PnL, not guaranteed).
+   * PRICE_LEVELS: writes entry ± distance as price levels — the field semantics are NOT confirmed by
+   * the owner, so this mode is opt-in and documented as unverified.
+   */
+  readonly pageTpSlMode: "OFF" | "PRICE_LEVELS";
 }
+
+/** Settings keys added after 0.6.0: filled from the defaults when an older document is loaded (update without losing settings). */
+export const SETTINGS_ADDED_IN_1_0 = ["ownerPermissionDeclared", "afterClose", "pageTpSlMode"] as const;
 
 export const DEFAULT_RISK_SETTINGS: RiskSettings = {
   profileId: "BALANCED",
@@ -115,7 +137,18 @@ export const DEFAULT_RISK_SETTINGS: RiskSettings = {
   tradingDayTimeZone: "Asia/Tehran",
   marginIsPerUnitConfirmed: false,
   tpSlOverride: null,
+  ownerPermissionDeclared: false,
+  afterClose: "DRY_RUN",
+  pageTpSlMode: "OFF",
 };
+
+/** Upgrades a persisted settings object from an older version: only MISSING new keys get their (safe) defaults; nothing present is changed. */
+export function upgradeRiskSettings(x: unknown): unknown {
+  if (typeof x !== "object" || x === null || Array.isArray(x)) return x;
+  const o = { ...(x as Record<string, unknown>) };
+  for (const k of SETTINGS_ADDED_IN_1_0) if (!(k in o)) o[k] = DEFAULT_RISK_SETTINGS[k];
+  return o;
+}
 
 export type SettingsError = string;
 
@@ -162,6 +195,9 @@ export function validateRiskSettings(s: RiskSettings): SettingsError[] {
   if (!finitePos(s.cooldownMs, true) || s.cooldownMs > 24 * 3600_000) e.push("cooldownMs");
   if (!isValidTimeZone(s.tradingDayTimeZone)) e.push("tradingDayTimeZone");
   if (typeof s.marginIsPerUnitConfirmed !== "boolean") e.push("marginIsPerUnitConfirmed");
+  if (typeof s.ownerPermissionDeclared !== "boolean") e.push("ownerPermissionDeclared");
+  if (s.afterClose !== "DRY_RUN" && s.afterClose !== "STAY_ARMED") e.push("afterClose");
+  if (s.pageTpSlMode !== "OFF" && s.pageTpSlMode !== "PRICE_LEVELS") e.push("pageTpSlMode");
   return e;
 }
 

@@ -3,11 +3,14 @@
  * to act on the page goes through this interface, and the engine treats the answer
  * conservatively (only a page re-read can confirm anything).
  *
- * PHASE 6: the ONLY production implementation is `NoopActuator`, which never acts and always
- * answers NOT_SENT. A real click executor is Phase 7 and does not exist in this codebase; the
- * safety tests assert that no other implementation exists outside src/tests and that the shipped
- * bundle contains no click/dispatch call. The fixture double used by the tests lives in
- * src/tests/fixtures and only mutates a fixture account model.
+ * Implementations:
+ *  - `NoopActuator` (here): never acts, always NOT_SENT. Used by tests and as the safe fallback.
+ *  - `DomPageActuator` (src/extension/content/dom-actuator.ts, Phase 7): the ONLY code in the
+ *    product allowed to click. It re-checks every gate itself, immediately before the click, and
+ *    answers NOT_SENT whenever any check fails. The safety tests assert that no other file contains
+ *    a click/dispatch/value-write and that the bundle has exactly one click call site.
+ * The fixture double used by the engine tests lives in src/tests/fixtures and only mutates a
+ * fixture account model.
  */
 import type { Side } from "../accounting/costs";
 import type { ActuationStatus } from "./doc";
@@ -33,15 +36,17 @@ export interface ActuationResult {
 export interface PageActuator {
   /** Stable identifier shown in the panel and stored with every trade. */
   readonly id: string;
-  /** false ⇒ the panel labels every demo action as not yet enabled (Phase 7). */
+  /** false ⇒ the panel labels every demo action as not enabled. */
   readonly canAct: boolean;
+  /** Static reasons why this actuator cannot act at all (e.g. permission not declared, close button not calibrated). Non-empty ⇒ arming is refused. */
+  readiness?(): readonly string[];
   requestEntry(r: EntryRequest): Promise<ActuationResult>;
   requestClose(r: CloseRequest): Promise<ActuationResult>;
 }
 
-export const NOOP_DETAIL_FA = "اجرای دمو هنوز فعال نشده (فاز ۷)";
+export const NOOP_DETAIL_FA = "اجراکنندهٔ کلیک وصل نیست";
 
-/** Production actuator in Phase 6: does nothing, ever. */
+/** Does nothing, ever (tests and safe fallback). */
 export class NoopActuator implements PageActuator {
   readonly id = "noop-phase6";
   readonly canAct = false;

@@ -72,7 +72,7 @@ async function openPosition(r: Rig) {
 }
 
 describe("happy path (FIXTURE): entry confirmed by blocked increase, exit by blocked = 0", () => {
-  it("write-ahead, OPEN, TP close, actual PnL from portfolio delta, §17 record, back to ARMED_DEMO", async () => {
+  it("write-ahead, OPEN, TP close, actual PnL from portfolio delta, §17 record, back to DRY_RUN (default afterClose)", async () => {
     const r = await rig();
     await armed(r);
     let atCall: { state: string; reserved: number; pos: boolean } | null = null;
@@ -96,7 +96,8 @@ describe("happy path (FIXTURE): entry confirmed by blocked increase, exit by blo
     expect(r.eng.state).toBe("CLOSED_PENDING_CONFIRMATION");
     r.clock.adv(500);
     await r.eng.onSnapshot(r.acc.snap(), null);
-    expect(r.eng.state).toBe("ARMED_DEMO");
+    expect(r.eng.state).toBe("DRY_RUN"); // safer default: no further automatic entry until the user arms again
+    expect(r.store.doc.machine.armedAtUtcMs).toBeNull();
     const [t] = await r.repo.listTrades();
     expect(t).toMatchObject({
       side: "BUY",
@@ -125,8 +126,19 @@ describe("happy path (FIXTURE): entry confirmed by blocked increase, exit by blo
     expect(r.store.doc.ledger.lastExitAtUtcMs).toBe(r.clock.t);
   });
 
+  it("afterClose = STAY_ARMED (explicit user setting): back to ARMED_DEMO after the page confirms the close", async () => {
+    const r = await rig();
+    expect((await r.risk.updateSettings({ afterClose: "STAY_ARMED" }, "test")).ok).toBe(true);
+    await openPosition(r);
+    await r.eng.requestClose("MANUAL", r.acc.snap(), "USER");
+    await r.eng.onSnapshot(r.acc.snap(), null);
+    expect(r.eng.state).toBe("ARMED_DEMO");
+    expect(r.store.doc.machine.armedAtUtcMs).not.toBeNull();
+  });
+
   it("cooldown blocks the next entry after a close", async () => {
     const r = await rig();
+    expect((await r.risk.updateSettings({ afterClose: "STAY_ARMED" }, "test")).ok).toBe(true);
     await openPosition(r);
     await r.eng.requestClose("MANUAL", r.acc.snap(), "USER");
     await r.eng.onSnapshot(r.acc.snap(), null);
@@ -213,7 +225,7 @@ describe("entry not confirmed by the page (phantom)", () => {
 });
 
 describe("actuator outcomes", () => {
-  it("NoopActuator (production Phase 6): ENTRY_PENDING → ARMED_DEMO, counter net 0, page untouched", async () => {
+  it("NoopActuator (safe fallback): ENTRY_PENDING → ARMED_DEMO, counter net 0, page untouched", async () => {
     const clock = new Clock();
     const acc = new FixtureAccount(clock.now);
     const r = await rig({ clock, acc, actuator: new NoopActuator() });
@@ -224,7 +236,7 @@ describe("actuator outcomes", () => {
     expect(r.store.doc.ledger.demoExecutions).toBe(0);
     expect(r.store.doc.machine.position).toBeNull();
     expect(JSON.stringify(acc.snap())).toBe(before);
-    expect(r.logs.some((l) => l.text.includes("اجرای دمو هنوز فعال نشده (فاز ۷)"))).toBe(true);
+    expect(r.logs.some((l) => l.text.includes("اجراکنندهٔ کلیک وصل نیست"))).toBe(true);
     expect(r.eng.actuatorCanAct).toBe(false);
   });
 
@@ -300,7 +312,7 @@ describe("close confirmation", () => {
     expect(await r.eng.requestClose("MANUAL", r.acc.snap(), "USER_RETRY")).toBe(true);
     expect(r.act.closes).toHaveLength(2);
     await r.eng.onSnapshot(r.acc.snap(), null);
-    expect(r.eng.state).toBe("ARMED_DEMO");
+    expect(r.eng.state).toBe("DRY_RUN");
     expect(r.store.doc.machine.latched).toEqual([]);
   });
 

@@ -7,7 +7,7 @@ describe("transition table (spec §13)", () => {
   it("covers all 12 states and every state has a documented way out", () => {
     expect(ALL_STATES).toHaveLength(12);
     for (const s of ALL_STATES) expect(Object.keys(TRANSITION_DOC[s]).length).toBeGreaterThan(0);
-    expect(EDGES.length).toBe(41);
+    expect(EDGES.length).toBe(43);
   });
   it.each(EDGES)("allowed: %s → %s (documented trigger)", (f, t) => {
     expect(TRANSITION_DOC[f][t]!.length).toBeGreaterThan(5);
@@ -25,7 +25,7 @@ describe("transition table (spec §13)", () => {
         expect(transition(f, t).ok).toBe(documented);
         if (!documented) refused += 1;
       }
-    expect(refused).toBe(12 * 11 - 41);
+    expect(refused).toBe(12 * 11 - 43);
   });
   it("safety-critical non-edges", () => {
     // no entry without being armed; no OPEN without page confirmation; no silent drop of a position
@@ -35,8 +35,10 @@ describe("transition table (spec §13)", () => {
     for (const f of POSITION_STATES) {
       expect(canTransition(f, "STOPPED")).toBe(false);
       expect(canTransition(f, "COLLECTING")).toBe(false);
-      expect(canTransition(f, "DRY_RUN")).toBe(false);
+      // Only a page-CONFIRMED close (blocked = 0) may return to DRY_RUN (afterClose default); never from an open/uncertain state.
+      if (f !== "CLOSE_PENDING" && f !== "CLOSED_PENDING_CONFIRMATION") expect(canTransition(f, "DRY_RUN")).toBe(false);
     }
+    for (const f of ["ENTRY_PENDING", "OPEN_PENDING_CONFIRMATION", "OPEN", "UNKNOWN", "RECOVERY_REQUIRED"] as const) expect(canTransition(f, "DRY_RUN")).toBe(false);
     expect(canTransition("UNKNOWN", "ARMED_DEMO")).toBe(false);
     expect(canTransition("RECOVERY_REQUIRED", "ARMED_DEMO")).toBe(false);
     expect(canTransition("CLOSE_PENDING", "OPEN")).toBe(false);

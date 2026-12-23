@@ -8,7 +8,7 @@
  * the demo page) is refused and must halt; it can never silently overwrite the other's state.
  */
 import type { RiskSettings } from "../core/risk/profiles";
-import { DEFAULT_RISK_SETTINGS, isRiskSettings } from "../core/risk/profiles";
+import { DEFAULT_RISK_SETTINGS, isRiskSettings, upgradeRiskSettings } from "../core/risk/profiles";
 import type { DailyLedger } from "../core/risk/daily";
 import { EMPTY_LEDGER, isDailyLedger } from "../core/risk/daily";
 import type { MachineDoc } from "../core/execution/doc";
@@ -37,6 +37,14 @@ export function isExecDoc(x: unknown): x is ExecDoc {
   return d["schema"] === EXEC_SCHEMA && typeof d["rev"] === "number" && Number.isInteger(d["rev"]) && isRiskSettings(d["settings"]) && isDailyLedger(d["ledger"]) && isMachineDoc(d["machine"]);
 }
 
+/** Load-time upgrade: a 0.5/0.6 document gets the 1.0 settings keys with their safe defaults (settings and history are kept). */
+export function upgradeExecDoc(x: unknown): ExecDoc | null {
+  if (typeof x !== "object" || x === null) return null;
+  const d = x as Record<string, unknown>;
+  const up = { ...d, settings: upgradeRiskSettings(d["settings"]) };
+  return isExecDoc(up) ? up : null;
+}
+
 export interface ExecRepo {
   load(): Promise<ExecDoc | null>;
   /** CAS save: doc.rev must be stored rev + 1. */
@@ -56,8 +64,7 @@ export class MemoryExecRepo implements ExecRepo {
   constructor(readonly store: MemoryExecStore = new MemoryExecStore()) {}
   async load(): Promise<ExecDoc | null> {
     if (!this.store.doc) return null;
-    const d = JSON.parse(this.store.doc.json) as unknown;
-    return isExecDoc(d) ? d : null;
+    return upgradeExecDoc(JSON.parse(this.store.doc.json) as unknown);
   }
   async save(doc: ExecDoc): Promise<CasResult> {
     if (this.store.failWrites) throw new Error("storage write failed");
@@ -79,8 +86,7 @@ export class MemoryExecRepo implements ExecRepo {
 export class IdbExecRepo implements ExecRepo {
   constructor(private readonly db: () => Promise<HistoryDb>) {}
   async load(): Promise<ExecDoc | null> {
-    const d = await (await this.db()).execGet<unknown>(EXEC_KEY);
-    return isExecDoc(d) ? d : null;
+    return upgradeExecDoc(await (await this.db()).execGet<unknown>(EXEC_KEY));
   }
   async save(doc: ExecDoc): Promise<CasResult> {
     if (!isExecDoc(doc)) throw new Error("invalid exec document");
@@ -104,7 +110,7 @@ export class MessageExecRepo implements ExecRepo {
   }
   async load(): Promise<ExecDoc | null> {
     const r = await this.call({ type: "EXEC_LOAD" });
-    return "exec" in r && isExecDoc(r.exec) ? r.exec : null;
+    return "exec" in r ? upgradeExecDoc(r.exec) : null;
   }
   async save(doc: ExecDoc): Promise<CasResult> {
     const r = await this.call({ type: "EXEC_SAVE", doc });

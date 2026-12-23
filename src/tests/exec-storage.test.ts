@@ -132,3 +132,30 @@ describe("service-worker EXEC_* messages", () => {
     await expect(a.save(docAt(2))).rejects.toThrow();
   });
 });
+
+describe("1.0 settings upgrade (update without losing settings)", () => {
+  it("a 0.6 document without the 1.0 keys loads with safe defaults and keeps every existing setting", async () => {
+    const { MemoryExecRepo, MemoryExecStore, initialExecDoc } = await import("../storage/exec-repo");
+    const store = new MemoryExecStore();
+    const base = initialExecDoc();
+    const old = { ...base, rev: 3, settings: { ...base.settings, dailyTradeCap: 7, marginIsPerUnitConfirmed: true } } as Record<string, unknown>;
+    const s = { ...(old["settings"] as Record<string, unknown>) };
+    delete s["ownerPermissionDeclared"];
+    delete s["afterClose"];
+    delete s["pageTpSlMode"];
+    store.doc = { rev: 3, json: JSON.stringify({ ...old, settings: s }) };
+    const d = await new MemoryExecRepo(store).load();
+    expect(d).not.toBeNull();
+    expect(d!.rev).toBe(3);
+    expect(d!.settings.dailyTradeCap).toBe(7);
+    expect(d!.settings.marginIsPerUnitConfirmed).toBe(true);
+    expect(d!.settings.ownerPermissionDeclared).toBe(false);
+    expect(d!.settings.afterClose).toBe("DRY_RUN");
+    expect(d!.settings.pageTpSlMode).toBe("OFF");
+  });
+  it("an invalid value for a 1.0 key is not silently replaced", async () => {
+    const { upgradeExecDoc, initialExecDoc } = await import("../storage/exec-repo");
+    const base = initialExecDoc();
+    expect(upgradeExecDoc({ ...base, settings: { ...base.settings, afterClose: "MAYBE" } })).toBeNull();
+  });
+});
