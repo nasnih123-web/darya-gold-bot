@@ -107,8 +107,27 @@ async function clickNode(h: Harness, n: CdpNode): Promise<void> {
   await h.page.mouse.click(x, y);
 }
 
+/**
+ * The panel re-renders on its heartbeat; a node read from one DOM snapshot can be detached by the time
+ * CDP scrolls to it. Retry the whole find-and-act with a FRESH snapshot (never a stale node) a few times.
+ */
+async function freshRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= 4 || !/detached|Could not compute box model|No node with given id|Node with given id does not belong/i.test(String(e))) throw e;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+}
+
 /** Clicks the first panel element of `tag` whose text starts with `prefix` (real mouse input). */
 export async function panelClick(h: Harness, prefix: string, tag = "BUTTON"): Promise<void> {
+  return freshRetry(() => panelClickOnce(h, prefix, tag));
+}
+
+async function panelClickOnce(h: Harness, prefix: string, tag: string): Promise<void> {
   const root = await panelRoot(h);
   const hits = all(root, (x) => x.nodeName === tag && textOf(x).replace(/\s+/g, " ").trim().startsWith(prefix));
   if (!hits.length) throw new Error(`panel ${tag} not found: ${prefix}`);
@@ -129,6 +148,10 @@ export async function panelOpen(h: Harness, summaryPrefix: string): Promise<void
 
 /** Types into the panel input inside the label row whose text starts with `labelPrefix` (or an input with the class). */
 export async function panelType(h: Harness, which: { label?: string; cls?: string }, text: string): Promise<void> {
+  return freshRetry(() => panelTypeOnce(h, which, text));
+}
+
+async function panelTypeOnce(h: Harness, which: { label?: string; cls?: string }, text: string): Promise<void> {
   const root = await panelRoot(h);
   let input: CdpNode | undefined;
   if (which.cls) input = all(root, (x) => x.nodeName === "INPUT" && (attr(x, "class") ?? "").split(" ").includes(which.cls as string))[0];
