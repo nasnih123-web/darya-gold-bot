@@ -15,17 +15,42 @@
 import type { TypedStore } from "../../storage/kv";
 import { GoldpriceProvider } from "../../core/market-data/providers/goldprice-provider";
 import { TiingoFxProvider } from "../../core/market-data/providers/secondary-provider";
+import { OkxIndexProvider } from "../../core/market-data/providers/okx-index-provider";
+import { TalasanjStream, TALASANJ_ATTRIBUTION, type StreamFetch, type TalasanjSnapshot, type TalasanjState } from "../../core/market-data/providers/talasanj";
 import { ProviderManager, type FeedStatus } from "../../core/market-data/providers/provider-manager";
 import type { PriceEvent, SnapshotFetch, WsFactory } from "../../core/market-data/providers/provider-interface";
 import { WallexUsdtProvider, wallexToFx } from "../../core/market-data/fx/fx-sources";
 import { DEFAULT_FX_VALIDATION, FX_TYPE_FA, validateFx, type FxRate, type FxRateType, type FxSide, type ValidatedFx } from "../../core/market-data/fx/fx-rate";
 import type { OunceQuote } from "../../core/market-data/types";
 
-export const FEED_KEYS = { sourceKeys: "dg.sourceKeys.v1", fxConfig: "dg.fxConfig.v1" } as const;
+export const FEED_KEYS = { sourceKeys: "dg.sourceKeys.v1", fxConfig: "dg.fxConfig.v1", sourceToggles: "dg.sourceToggles.v1" } as const;
 
 export interface SourceKeys {
   readonly goldprice?: string;
   readonly tiingo?: string;
+  /** Talasanj free key (Telegram bot @taalasanj_bot); reference feed only. */
+  readonly talasanj?: string;
+}
+
+/** Key-less sources the OWNER switches on in the popup (terms / jurisdiction are the owner's call). */
+export interface SourceToggles {
+  /** OKX public XAU-USD index WebSocket (no key). Off by default. */
+  readonly okxIndex: boolean;
+}
+export const DEFAULT_SOURCE_TOGGLES: SourceToggles = { okxIndex: false };
+const isToggles = (x: unknown): x is SourceToggles => typeof x === "object" && x !== null;
+
+/** Talasanj reference status (display only; never the analysis XAU source). */
+export interface ReferenceStatus {
+  readonly state: TalasanjState;
+  readonly ounceUsd: number | null;
+  readonly mazanehToman: number | null;
+  readonly usdToman: number | null;
+  readonly receivedAtUtcMs: number | null;
+  readonly ounceChangeMedianMs: number | null;
+  readonly lastError: string | null;
+  readonly attribution: { readonly textFa: string; readonly url: string };
+  readonly noteFa: string;
 }
 
 export interface FxConfig {
@@ -52,12 +77,18 @@ export interface FxStatus {
 export interface FeedsPublicStatus {
   readonly xau: FeedStatus;
   readonly fx: FxStatus;
-  readonly keysPresent: { readonly goldprice: boolean; readonly tiingo: boolean };
+  readonly keysPresent: { readonly goldprice: boolean; readonly tiingo: boolean; readonly talasanj: boolean };
+  readonly toggles: SourceToggles;
+  readonly reference: ReferenceStatus;
 }
 
 export class FeedHub {
   private keys: SourceKeys = {};
   private fxCfg: FxConfig = DEFAULT_FX_CONFIG;
+  private toggles: SourceToggles = DEFAULT_SOURCE_TOGGLES;
+  readonly okx: OkxIndexProvider;
+  readonly talasanj: TalasanjStream;
+  private talSnap: TalasanjSnapshot | null = null;
   readonly goldprice: GoldpriceProvider;
   readonly tiingo: TiingoFxProvider;
   readonly wallex: WallexUsdtProvider;
@@ -66,14 +97,21 @@ export class FeedHub {
   private loaded = false;
 
   constructor(
-    private readonly deps: { kv: TypedStore; ws: WsFactory; snapshotFetch?: SnapshotFetch; now?: () => number; record: (q: OunceQuote) => Promise<void>; log?: (code: string, text: string) => void },
+    private readonly deps: { kv: TypedStore; ws: WsFactory; snapshotFetch?: SnapshotFetch; streamFetch?: StreamFetch; now?: () => number; record: (q: OunceQuote) => Promise<void>; log?: (code: string, text: string) => void },
   ) {
     const common = { ws: deps.ws, ...(deps.snapshotFetch ? { snapshotFetch: deps.snapshotFetch } : {}), ...(deps.log ? { log: deps.log } : {}) };
+    this.okx = new OkxIndexProvider(() => this.toggles.okxIndex === true, common);
     this.goldprice = new GoldpriceProvider(() => this.keys.goldprice ?? null, common);
     this.tiingo = new TiingoFxProvider(() => this.keys.tiingo ?? null, common);
     this.wallex = new WallexUsdtProvider(common);
-    this.manager = new ProviderManager([this.goldprice, this.tiingo], deps.now ?? Date.now);
-    for (const p of [this.goldprice, this.tiingo]) p.onEvent((e) => void this.onXau(e));
+    this.talasanj = new TalasanjStream(() => this.keys.talasanj ?? null, { open: deps.streamFetch ?? (() => Promise.resolve({ status: 0 })), ...(deps.now ? { now: deps.now } : {}), ...(deps.log ? { log: deps.log } : {}) });
+    this.talasanj.onSnapshot((s) => {
+      this.talSnap = s;
+      if (s.usd) this.onFx(s.usd); // typed UNKNOWN: visible, never usable as the model's rate type
+    });
+    // Order = preference when several are LIVE with measured OK quality: the key-less OKX index first.
+    this.manager = new ProviderManager([this.okx, this.goldprice, this.tiingo], deps.now ?? Date.now);
+    for (const p of [this.okx, this.goldprice, this.tiingo]) p.onEvent((e) => void this.onXau(e));
     this.wallex.onEvent((e) => this.onFx(wallexToFx(e)));
   }
 
@@ -86,6 +124,7 @@ export class FeedHub {
     if (!this.loaded) await this.reload();
     this.manager.ensureStarted();
     if (this.fxCfg.wallexUsdtEnabled) this.wallex.start();
+    if (this.keys.talasanj && this.deps.streamFetch) this.talasanj.start();
   }
 
   /** Re-reads keys/config (storage changed): restarts providers whose key changed. */
@@ -93,9 +132,16 @@ export class FeedHub {
     const prev = this.keys;
     this.keys = (await this.deps.kv.read(FEED_KEYS.sourceKeys, isKeys)) ?? {};
     this.fxCfg = { ...DEFAULT_FX_CONFIG, ...((await this.deps.kv.read(FEED_KEYS.fxConfig, isFxConfig)) ?? {}) };
+    const prevT = this.toggles;
+    this.toggles = { ...DEFAULT_SOURCE_TOGGLES, ...((await this.deps.kv.read(FEED_KEYS.sourceToggles, isToggles)) ?? {}) };
     this.loaded = true;
+    if (prevT.okxIndex !== this.toggles.okxIndex) this.okx.restart();
     if (prev.goldprice !== this.keys.goldprice) this.goldprice.restart();
     if (prev.tiingo !== this.keys.tiingo) this.tiingo.restart();
+    if (prev.talasanj !== this.keys.talasanj) {
+      if (this.keys.talasanj) this.talasanj.restart();
+      else this.talasanj.stop();
+    }
     if (!this.fxCfg.wallexUsdtEnabled) this.wallex.stop();
   }
 
@@ -151,10 +197,31 @@ export class FeedHub {
         modelRateType: this.fxCfg.modelRateType,
         modelRateTypeFa: this.fxCfg.modelRateType ? FX_TYPE_FA[this.fxCfg.modelRateType] : "انتخاب نشده — مدل بدون ارز (بدون سیگنال خودکار)",
         latest,
-        sources: [{ sourceId: this.wallex.sourceId, state: this.fxCfg.wallexUsdtEnabled ? this.wallex.status().state : "OFF", rateTypeFa: FX_TYPE_FA.USDT_EXCHANGE }],
+        sources: [
+          { sourceId: this.wallex.sourceId, state: this.fxCfg.wallexUsdtEnabled ? this.wallex.status().state : "OFF", rateTypeFa: FX_TYPE_FA.USDT_EXCHANGE },
+          { sourceId: "talasanj/usd", state: this.keys.talasanj ? this.talasanj.status().state : "OFF", rateTypeFa: `${FX_TYPE_FA.UNKNOWN} («دلار تهران»؛ نقدی/فردایی مشخص نشده)` },
+        ],
         noteFa: "منبع معتبر و عملیاتی USD/IRR هنوز تأیید نشده است؛ نوسان (کلید در query string) غیرفعال است. تتر (USDT) نرخ دلار نیست.",
       },
-      keysPresent: { goldprice: !!this.keys.goldprice, tiingo: !!this.keys.tiingo },
+      keysPresent: { goldprice: !!this.keys.goldprice, tiingo: !!this.keys.tiingo, talasanj: !!this.keys.talasanj },
+      toggles: this.toggles,
+      reference: this.referenceStatus(),
+    };
+  }
+
+  private referenceStatus(): ReferenceStatus {
+    const ts = this.talasanj.status();
+    const s = this.talSnap;
+    return {
+      state: this.keys.talasanj ? ts.state : "OFF",
+      ounceUsd: s?.ounceUsd ?? null,
+      mazanehToman: s?.mazanehToman ?? null,
+      usdToman: s?.usd?.value ?? null,
+      receivedAtUtcMs: s?.receivedAtUtcMs ?? null,
+      ounceChangeMedianMs: ts.ounceChangeMedianMs,
+      lastError: ts.lastError,
+      attribution: TALASANJ_ATTRIBUTION,
+      noteFa: "طلاسنج فقط مرجع نمایشی است (حدود ۲۰ ثانیه، اونس بدون زمان انتشار، طبق قوانین خودش برای اجرای معامله مناسب نیست) و هرگز منبع تحلیل تأخیر یا سیگنال نمی‌شود.",
     };
   }
 }

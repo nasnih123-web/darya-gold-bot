@@ -504,7 +504,7 @@ export class Panel {
     });
 
     const head = el(d, "div", "head");
-    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.1.0-dev"));
+    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.2.0-dev"));
     b.append(head);
 
     const state = el(d, "div", v.halted ? "state bad" : "state ok");
@@ -545,6 +545,15 @@ export class Panel {
       b.append(el(d, "h4", "", sec.title));
       const ul = el(d, "ul", `reasons ${sec.ok ? "ok" : "warn"}`);
       for (const line of sec.lines) ul.append(el(d, "li", "", line));
+      for (const lk of sec.links ?? []) {
+        const li = el(d, "li", "");
+        const a = el(d, "a", "", lk.text);
+        a.setAttribute("href", lk.url);
+        a.setAttribute("target", "_blank");
+        a.setAttribute("rel", "noopener noreferrer");
+        li.append(a);
+        ul.append(li);
+      }
       b.append(ul);
     }
 

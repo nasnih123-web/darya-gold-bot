@@ -25,6 +25,8 @@ export interface FeedSection {
   readonly title: string;
   readonly ok: boolean;
   readonly lines: readonly string[];
+  /** Visible links (e.g. a source's required attribution). */
+  readonly links?: readonly { readonly text: string; readonly url: string }[];
 }
 
 export function feedLines(f: FeedsPublicStatus | null): FeedSection[] {
@@ -54,8 +56,23 @@ export function feedLines(f: FeedsPublicStatus | null): FeedSection[] {
   else fl.push("هیچ نرخ ارزی دریافت نشده است");
   for (const s of fx.sources) fl.push(`${s.sourceId}: ${FEED_STATE_FA[s.state as ConnectionState | "OFF"] ?? s.state} (${s.rateTypeFa})`);
   fl.push(fx.noteFa);
-  return [
+  const out: FeedSection[] = [
     { title: "داده‌های اونس — منبع لحظه‌ای (WebSocket)", ok: x.liveLabel, lines: xl },
     { title: "نرخ ارز (USD/IRR)", ok: !!L && L.validation === "VALID", lines: fl },
   ];
+  const r = f.reference;
+  if (r && r.state !== "OFF") {
+    out.push({
+      title: "مرجع طلاسنج (فقط نمایش؛ منبع تحلیل نیست)",
+      ok: false,
+      lines: [
+        `وضعیت: ${FEED_STATE_FA[r.state as ConnectionState | "OFF"] ?? r.state}${r.lastError ? ` · خطا: ${r.lastError}` : ""}`,
+        `اونس: ${n(r.ounceUsd, 2)} دلار (بدون زمان انتشار) · مظنهٔ تهران: ${n(r.mazanehToman)} تومان · «دلار تهران»: ${n(r.usdToman)} تومان (نوع نرخ مشخص نشده)`,
+        `زمان دریافت ${t(r.receivedAtUtcMs)}${r.ounceChangeMedianMs !== null ? ` · میانهٔ فاصلهٔ تغییر اونس اندازه‌گیری‌شده ${n(r.ounceChangeMedianMs / 1000, 1)} ث` : ""}`,
+        r.noteFa,
+      ],
+      links: [{ text: r.attribution.textFa, url: r.attribution.url }],
+    });
+  }
+  return out;
 }

@@ -9,7 +9,8 @@ import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align
 import { walkForward } from "../../core/simulation/sim";
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
 import { tradesBundle, tradesCsv, type TradeRecord } from "../../core/execution/trade-record";
-import { renderSources } from "./sources";
+import { renderLiveOunce, renderSources } from "./sources";
+import type { Request, Response } from "../messages";
 
 const $ = (id: string) => document.getElementById(id);
 
@@ -82,3 +83,18 @@ $("btn-export")?.addEventListener("click", () => void prepareExport().catch((e: 
 $("btn-sim")?.addEventListener("click", () => void runSimulation().catch((e: unknown) => { const s = $("sim"); if (s) s.textContent = `خطا: ${String(e)}`; }));
 const srcRoot = $("sources");
 if (srcRoot) void renderSources(srcRoot).catch((e: unknown) => { srcRoot.textContent = `خطا: ${String(e)}`; });
+
+// 1.2: live world ounce in the popup (read-only status from the service worker; local IPC, not network polling).
+const live = $("live-ounce");
+if (live) {
+  const tick = async () => {
+    try {
+      const r = await chrome.runtime.sendMessage<Request, Response>({ type: "GET_FEEDS" });
+      renderLiveOunce(live, r && r.ok && "feeds" in r ? r.feeds : null, Date.now());
+    } catch {
+      renderLiveOunce(live, null, Date.now());
+    }
+  };
+  void tick();
+  setInterval(() => void tick(), 1000);
+}

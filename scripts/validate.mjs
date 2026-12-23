@@ -20,7 +20,7 @@ check(/^\d+(\.\d+){0,3}$/.test(m.version), `manifest version must be dotted inte
 check((m.version_name ?? m.version) === pkg.version, `manifest version_name ${m.version_name} != package version ${pkg.version}`);
 check(pkg.version.startsWith(m.version), `package version ${pkg.version} does not start with manifest version ${m.version}`);
 check(JSON.stringify(m.permissions) === JSON.stringify(["storage"]), "permissions must be exactly [storage]");
-check(JSON.stringify(m.host_permissions) === JSON.stringify(["https://api.gold-api.com/*", "https://api.goldprice.dev/*", "https://api.tiingo.com/*"]), "host_permissions must be only the market-data APIs (ounce + reconnect snapshots)");
+check(JSON.stringify(m.host_permissions) === JSON.stringify(["https://api.gold-api.com/*", "https://api.goldprice.dev/*", "https://api.tiingo.com/*", "https://www.okx.com/*", "https://talasanj.info/*"]), "host_permissions must be only the market-data APIs (ounce + reconnect snapshots)");
 check(m.content_scripts?.length === 1 && JSON.stringify(m.content_scripts[0].matches) === JSON.stringify(["https://daryagold.com/*"]), "content script must match exactly https://daryagold.com/*");
 check(m.content_scripts?.[0]?.all_frames === false, "content script must not run in all frames");
 check(!("externally_connectable" in m) && !("web_accessible_resources" in m), "no externally_connectable / web_accessible_resources");

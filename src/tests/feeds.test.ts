@@ -25,7 +25,9 @@ describe("FeedHub", () => {
     const s = hub.status();
     expect(s.xau.liveLabel).toBe(false);
     expect(s.xau.blocks).toEqual(["NO_PROVIDER_CONFIGURED"]);
-    expect(s.keysPresent).toEqual({ goldprice: false, tiingo: false });
+    expect(s.keysPresent).toEqual({ goldprice: false, tiingo: false, talasanj: false });
+    expect(s.toggles.okxIndex).toBe(false);
+    expect(s.reference.state).toBe("OFF");
     expect(s.fx.modelRateType).toBeNull();
     expect(s.fx.noteFa).toMatch(/تتر \(USDT\) نرخ دلار نیست/);
   });

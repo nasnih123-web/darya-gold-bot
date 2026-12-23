@@ -51,7 +51,12 @@ export interface HandlerDeps {
   readonly now?: () => number;
   /** Real-time feeds (absent in old tests ⇒ legacy 30 s HTTP source only). */
   readonly feeds?: FeedHub;
+  /** 1.2: this extension's own origin (chrome-extension://<id>/); its pages (popup) may read status. */
+  readonly extensionOrigin?: string;
 }
+
+/** 1.2: read-only requests the extension's own pages (popup) may make. Nothing that writes or trades. */
+export const EXTENSION_PAGE_REQUESTS: ReadonlySet<string> = new Set(["GET_FEEDS"]);
 
 export function createHandler(deps: HandlerDeps) {
   const fetcher = new OunceFetcher(deps.fetchJson, new KvOunceStateStore(deps.kv), deps.now ?? Date.now);
@@ -67,8 +72,10 @@ export function createHandler(deps: HandlerDeps) {
 
   return async function handle(msg: unknown, senderUrl: string | undefined): Promise<Response> {
     if (!isRequest(msg)) return { ok: false, error: "unknown message" };
-    // Only the exact demo mazaneh page may talk to the service worker.
-    if (!senderUrl || !isAllowedUrl(senderUrl)) return { ok: false, error: "sender URL not allowed" };
+    // Only the exact demo mazaneh page may talk to the service worker; the extension's own pages
+    // (popup) may make the read-only requests listed in EXTENSION_PAGE_REQUESTS.
+    const fromExtensionPage = !!senderUrl && !!deps.extensionOrigin && senderUrl.startsWith(deps.extensionOrigin);
+    if (!(fromExtensionPage && EXTENSION_PAGE_REQUESTS.has(msg.type)) && (!senderUrl || !isAllowedUrl(senderUrl))) return { ok: false, error: "sender URL not allowed" };
     try {
       switch (msg.type) {
         case "GET_OUNCE": {

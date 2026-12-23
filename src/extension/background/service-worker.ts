@@ -28,17 +28,31 @@ const feeds = new FeedHub({
     }
     return { status: r.status, json };
   },
+  // Talasanj SSE (key in the Authorization header, never in the URL), read as a stream.
+  streamFetch: async (url, headers, onChunk, signal) => {
+    const r = await fetch(url, { headers, signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!r.ok || !r.body) return { status: r.status };
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      onChunk(dec.decode(value, { stream: true }));
+    }
+    return { status: r.status };
+  },
   record: async (q) => {
     await (await db()).addOunce(q);
   },
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (FEED_KEYS.sourceKeys in changes || FEED_KEYS.fxConfig in changes)) void feeds.reload().then(() => feeds.ensure());
+  if (area === "local" && (FEED_KEYS.sourceKeys in changes || FEED_KEYS.fxConfig in changes || FEED_KEYS.sourceToggles in changes)) void feeds.reload().then(() => feeds.ensure());
 });
 
 const handle = createHandler({
   kv,
   feeds,
+  extensionOrigin: chrome.runtime.getURL(""),
   fetchJson: async (url) => {
     const r = await fetch(url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
     let json: unknown = null;

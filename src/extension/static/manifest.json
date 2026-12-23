@@ -12,7 +12,9 @@
   "host_permissions": [
     "https://api.gold-api.com/*",
     "https://api.goldprice.dev/*",
-    "https://api.tiingo.com/*"
+    "https://api.tiingo.com/*",
+    "https://www.okx.com/*",
+    "https://talasanj.info/*"
   ],
   "background": {
     "service_worker": "background.js",
