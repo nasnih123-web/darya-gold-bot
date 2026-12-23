@@ -52,7 +52,7 @@ async function rig(opts: { repo?: ExecRepo; clock?: Clock; acc?: FixtureAccount;
 }
 
 let sigN = 0;
-const signal = (clock: Clock, dir: "BUY" | "SELL" = "BUY", netLines = 20): EntrySignal => ({ id: `s${++sigN}`, direction: dir, expectedNetLines: netLines, expiresAtUtcMs: clock.t + 30_000, reason: "FIXTURE lag signal" });
+const signal = (clock: Clock, dir: "BUY" | "SELL" = "BUY", netLines = 20): EntrySignal => ({ id: `s${++sigN}`, direction: dir, expectedNetLines: netLines, expiresAtUtcMs: clock.t + 30_000, reason: "FIXTURE lag signal", autoTradeEligible: true });
 
 async function armed(r: Rig) {
   expect(await r.eng.startMonitoring()).toBe(true);

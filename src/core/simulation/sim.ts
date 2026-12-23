@@ -16,7 +16,7 @@ import { asOfIndex, type SeriesPoint } from "../market-data/align";
 import { classifyFreshness } from "../market-data/ounce";
 import { computePnl, DEFAULT_COST_CONFIG, linesToToman, roundTripCostLines, type CostConfig } from "../accounting/costs";
 import { computeFairValue, updateCapture, PRIOR_PARAMS, type FairValueParams } from "../fair-value/model";
-import { DEFAULT_SIGNAL_CONFIG, evaluateSignal, revalidate, type RejectionReason, type SignalConfig, type Direction } from "../strategy/signal";
+import { RESEARCH_SIM_SIGNAL_CONFIG, evaluateSignal, revalidate, type RejectionReason, type SignalConfig, type Direction } from "../strategy/signal";
 import { estimateLag, DEFAULT_LAG_CONFIG, type LagConfig, type LagEstimate } from "../latency/lag";
 
 export interface ExitConfig {
@@ -333,7 +333,7 @@ export const DEFAULT_WALK_FORWARD: WalkForwardConfig = {
   lagCfg: DEFAULT_LAG_CONFIG,
   cost: DEFAULT_COST_CONFIG,
   displayedSpreadLines: null,
-  signal: DEFAULT_SIGNAL_CONFIG,
+  signal: RESEARCH_SIM_SIGNAL_CONFIG,
   exit: DEFAULT_EXIT,
   execDelayMs: 3_000,
   volume: 1,

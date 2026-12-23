@@ -37,6 +37,11 @@ export interface EntrySignal {
   readonly expectedNetLines: number;
   readonly expiresAtUtcMs: number;
   readonly reason: string;
+  /**
+   * 1.1: false for every signal of the no-FX model or with prior-only parameters. G9 fails without
+   * an explicit true, so such a signal can never reach the click executor.
+   */
+  readonly autoTradeEligible: boolean;
 }
 
 export type GateId = "G1_DOMAIN" | "G2_PATH" | "G3_DEMO_SIGN" | "G4_PRICE" | "G5_ACCOUNT" | "G6_POSITION_KNOWN" | "G7_VOLUME_MATCH" | "G8_OUNCE" | "G9_NET_EDGE" | "G10_RISK";
@@ -108,8 +113,8 @@ function checks(i: GateInputs): GateCheck[] {
   const sig = i.signal;
   const netToman = sig && fin(vol) && fin(sig.expectedNetLines) ? sig.expectedNetLines * i.tomanPerLinePerVolume * vol : null;
   const minNet = r && fin(vol) ? r.profile.minNetEdgeToman * vol : null;
-  const edgeOk = !!sig && fin(sig.expiresAtUtcMs) && i.nowUtcMs < sig.expiresAtUtcMs && fin(netToman) && fin(minNet) && netToman > 0 && netToman >= minNet;
-  add("G9_NET_EDGE", edgeOk, !sig ? "بدون سیگنال" : i.nowUtcMs >= sig.expiresAtUtcMs ? "سیگنال منقضی شده" : `خالص ${netToman ?? "?"} / حداقل ${minNet ?? "?"}`);
+  const edgeOk = !!sig && sig.autoTradeEligible === true && fin(sig.expiresAtUtcMs) && i.nowUtcMs < sig.expiresAtUtcMs && fin(netToman) && fin(minNet) && netToman > 0 && netToman >= minNet;
+  add("G9_NET_EDGE", edgeOk, !sig ? "بدون سیگنال" : sig.autoTradeEligible !== true ? "سیگنال مجاز به معاملهٔ خودکار نیست (مدل بدون نرخ ارز یا پارامتر فرض اولیه)" : i.nowUtcMs >= sig.expiresAtUtcMs ? "سیگنال منقضی شده" : `خالص ${netToman ?? "?"} / حداقل ${minNet ?? "?"}`);
   const riskOk = !!r && r.sizing.ok && r.tpsl.entryAllowed && r.daily.length === 0 && !m.emergencyStop && !i.abnormalMarket;
   add("G10_RISK", riskOk, riskOk ? "OK" : [!r ? "ریسک نامشخص" : "", r && !r.sizing.ok ? r.sizing.failures.join("،") : "", r && !r.tpsl.entryAllowed ? `حد سود/ضرر ${r.tpsl.status}` : "", r && r.daily.length ? r.daily.join("،") : "", m.emergencyStop ? "توقف اضطراری" : "", i.abnormalMarket ? "بازار غیرعادی" : ""].filter(Boolean).join(" | "));
   return out;

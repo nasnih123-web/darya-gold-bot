@@ -1,6 +1,6 @@
 // Fair-value + signal tests (spec §6, §8, §19 "راهبرد"). All numbers are FIXTURE values.
 import { computeFairValue, PRIOR_PARAMS, updateCapture, type FairValueParams, type FairValueResult } from "../core/fair-value/model";
-import { DEFAULT_SIGNAL_CONFIG, evaluateSignal, revalidate, wilsonLower, type SignalInputs } from "../core/strategy/signal";
+import { DEFAULT_SIGNAL_CONFIG, RESEARCH_SIM_SIGNAL_CONFIG, evaluateSignal, revalidate, wilsonLower, type SignalInputs } from "../core/strategy/signal";
 import type { SeriesPoint } from "../core/market-data/align";
 
 const T0 = Date.UTC(2026, 11, 23, 8, 0, 0);
@@ -55,8 +55,10 @@ function inputs(over: Partial<SignalInputs> = {}): SignalInputs {
 }
 
 describe("evaluateSignal", () => {
-  it("issues a DRY_RUN_ONLY signal with every §8 field when all conditions hold", () => {
-    const d = evaluateSignal(inputs());
+  it("issues a DRY_RUN_ONLY signal with every §8 field when all conditions hold (FX-backed, calibrated ⇒ eligible)", () => {
+    const fxFair = { ...inputs().fair, fxMissing: false, priorOnly: false, variant: "RATIO_WITH_FX" as const };
+    const d = evaluateSignal(inputs({ fair: fxFair }));
+    expect(d.signal?.autoTradeEligible).toBe(true);
     expect(d.rejections).toEqual([]);
     const s = d.signal!;
     expect(s.direction).toBe("BUY");
@@ -87,13 +89,22 @@ describe("evaluateSignal", () => {
     expect(d.signal).toBeNull();
     expect(d.rejections).toContain(reason);
   });
-  it("FX gap can be made a hard rejection", () => {
-    expect(evaluateSignal(inputs(), { ...DEFAULT_SIGNAL_CONFIG, allowNoFxModel: false }).rejections).toContain("FX_MISSING_NOT_ACKNOWLEDGED");
+  it("1.1: the FX gap is a hard rejection BY DEFAULT (allowNoFxModel = false)", () => {
+    expect(DEFAULT_SIGNAL_CONFIG.allowNoFxModel).toBe(false);
+    const d = evaluateSignal(inputs());
+    expect(d.signal).toBeNull();
+    expect(d.rejections).toContain("FX_MISSING_NOT_ACKNOWLEDGED");
+  });
+  it("1.1: even when the owner enables the no-FX model, its signal is never eligible for automatic trading", () => {
+    const d = evaluateSignal(inputs(), RESEARCH_SIM_SIGNAL_CONFIG);
+    expect(d.signal).not.toBeNull();
+    expect(d.signal!.fxMissing).toBe(true);
+    expect(d.signal!.autoTradeEligible).toBe(false);
   });
 });
 
 describe("revalidate (expiry / reversal)", () => {
-  const s = evaluateSignal(inputs()).signal!;
+  const s = evaluateSignal(inputs(), RESEARCH_SIM_SIGNAL_CONFIG).signal!;
   it("expired signal is not executed", () => expect(revalidate(s, s.expiresAtUtcMs + 1, 0)).toEqual({ ok: false, reason: "EXPIRED" }));
   it("XAU reversal cancels the previous signal", () => expect(revalidate(s, s.createdAtUtcMs + 1000, -2)).toEqual({ ok: false, reason: "XAU_REVERSED" }));
   it("still valid otherwise", () => expect(revalidate(s, s.createdAtUtcMs + 1000, 1)).toEqual({ ok: true }));

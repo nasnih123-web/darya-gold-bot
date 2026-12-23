@@ -39,6 +39,7 @@ import { denyReason, inOrderCard, norm } from "./hints";
 import { isExtensionOwned } from "./page-reader";
 import { readVolume, validateControl, type ControlCalibration } from "./controls";
 import { currentLockStatus, type LockStatus } from "../../core/execution/operational-lock";
+import { hasFixtureMarker } from "./fixture-marker";
 import { isTradeCloseCalibration, resolveTradeClose, TRADE_CLOSE_STATUS_FA, type TradeCloseCalibration } from "./open-trades";
 
 export interface DomActuatorDeps {
@@ -81,7 +82,7 @@ export class DomPageActuator implements PageActuator {
   /** Static blockers (no page state needed). Non-empty ⇒ arming is refused and nothing can act. */
   /** Build-level lock status (see operational-lock.ts). */
   lock(): LockStatus {
-    return this.d.lockStatus ? this.d.lockStatus() : currentLockStatus(this.d.now(), this.d.doc);
+    return this.d.lockStatus ? this.d.lockStatus() : currentLockStatus(this.d.now(), hasFixtureMarker(this.d.doc));
   }
 
   readiness(): string[] {

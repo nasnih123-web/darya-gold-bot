@@ -55,6 +55,7 @@ export interface LiveAnalysis {
     readonly safetyMarginLines: number;
     readonly expiresAtUtcMs: number | null;
     readonly rejectionsFa: readonly string[];
+    readonly autoTradeEligible: boolean;
     readonly mode: "DRY_RUN_ONLY";
   };
   readonly ounceFreshness: Freshness;
@@ -81,7 +82,7 @@ export function liveAnalysis(
   const fv = computeFairValue({ nowUtcMs, xau: o.series, darya: d.series, params });
   const costLines = roundTripCostLines("THEORETICAL", cost, account.displayedSpreadLines);
   const mc = marginCheck({ portfolioValue: account.portfolioValue, blockedAmount: account.blockedAmount, marginPerVolume: account.margin, volume: account.volume ?? 0 });
-  let decision: LiveAnalysis["decision"] = { direction: null, expectedNetLines: null, costLines, safetyMarginLines: cost.safetyMarginLines, expiresAtUtcMs: null, rejectionsFa: ["دادهٔ کافی برای مدل ارزش منصفانه وجود ندارد"], mode: "DRY_RUN_ONLY" };
+  let decision: LiveAnalysis["decision"] = { direction: null, expectedNetLines: null, costLines, safetyMarginLines: cost.safetyMarginLines, expiresAtUtcMs: null, rejectionsFa: ["دادهٔ کافی برای مدل ارزش منصفانه وجود ندارد"], autoTradeEligible: false, mode: "DRY_RUN_ONLY" };
   if (fv.ok && lastX) {
     const prevX = [...o.series].reverse().find((p) => p.v !== lastX.v) ?? null;
     const dAt = (t: number) => {
@@ -114,6 +115,7 @@ export function liveAnalysis(
       safetyMarginLines: cost.safetyMarginLines,
       expiresAtUtcMs: sd.signal?.expiresAtUtcMs ?? null,
       rejectionsFa: sd.rejections.map((r) => REJECTION_FA[r]),
+      autoTradeEligible: sd.signal?.autoTradeEligible ?? false,
       mode: "DRY_RUN_ONLY",
     };
   }

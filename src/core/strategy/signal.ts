@@ -76,8 +76,18 @@ export const DEFAULT_SIGNAL_CONFIG: SignalConfig = {
   executionTimeMs: 10_000,
   maxValidityMs: 60_000,
   darySilenceMaxMs: 10 * 60_000,
-  allowNoFxModel: true,
+  // 1.1 remediation §4.2: the no-FX model is a statistical assumption; off by default. Even when the
+  // owner enables it (after independent validation), it only produces DRY-RUN signals: a signal from
+  // the no-FX or prior-only model is never eligible for automatic demo trading (autoTradeEligible=false).
+  allowNoFxModel: false,
 };
+
+/**
+ * SIMULATION / RESEARCH ONLY: the no-FX model may be evaluated on recorded data to measure whether an
+ * edge exists at all. Signals produced with it carry fxMissing=true ⇒ autoTradeEligible=false, so they
+ * can never reach the executor even if this config leaked into the live path.
+ */
+export const RESEARCH_SIM_SIGNAL_CONFIG: SignalConfig = { ...DEFAULT_SIGNAL_CONFIG, allowNoFxModel: true };
 
 export interface SignalInputs {
   readonly nowUtcMs: number;
@@ -116,6 +126,13 @@ export interface Signal {
   readonly modelScore: number;
   readonly modelScoreDefinition: string;
   readonly fxMissing: boolean;
+  /** Prior-only parameters (β 20 lines/$ or capture 50 %) — never calibrated on real data. */
+  readonly priorOnly: boolean;
+  /**
+   * May this signal be handed to the demo executor at all? false whenever FX is missing or any model
+   * parameter is still a prior. The gate (G9) refuses a signal without this flag.
+   */
+  readonly autoTradeEligible: boolean;
   readonly mode: "DRY_RUN_ONLY";
 }
 
@@ -197,6 +214,8 @@ export function evaluateSignal(i: SignalInputs, cfg: SignalConfig = DEFAULT_SIGN
       modelScore: score,
       modelScoreDefinition: "کران پایین ویلسون ۹۵٪ نرخ درستی جهت پیش‌بینی در دادهٔ خارج از نمونه",
       fxMissing: f.fxMissing,
+      priorOnly: f.priorOnly,
+      autoTradeEligible: !f.fxMissing && !f.priorOnly,
       mode: "DRY_RUN_ONLY",
     },
     rejections: [],

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { checkLimits, DEFAULT_EXIT, DEFAULT_WALK_FORWARD, simulate, walkForward, type SimConfig } from "../core/simulation/sim";
 import { DEFAULT_COST_CONFIG } from "../core/accounting/costs";
-import { DEFAULT_SIGNAL_CONFIG } from "../core/strategy/signal";
+import { RESEARCH_SIM_SIGNAL_CONFIG } from "../core/strategy/signal";
 import { DEFAULT_LAG_CONFIG } from "../core/latency/lag";
 import { synthMarket } from "./fixtures/synthetic-market";
 
@@ -18,7 +18,7 @@ function cfg(xauStart: number, xauEnd: number, over: Partial<SimConfig> = {}): S
     lag: goodLag,
     cost: { ...DEFAULT_COST_CONFIG, roundTripSpreadLines: 3 },
     displayedSpreadLines: null,
-    signal: DEFAULT_SIGNAL_CONFIG,
+    signal: RESEARCH_SIM_SIGNAL_CONFIG,
     exit: DEFAULT_EXIT,
     execDelayMs: 3000,
     volume: 1,

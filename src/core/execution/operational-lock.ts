@@ -94,16 +94,10 @@ export function compiledPermissionRecord(): unknown {
 
 export const compiledE2eFixtureUnlock = (): boolean => typeof __DG_E2E_FIXTURE_UNLOCK__ === "boolean" && __DG_E2E_FIXTURE_UNLOCK__ === true;
 
-function hasFixtureMarker(doc: Document | undefined): boolean {
-  if (!doc) return false;
-  const m = doc.querySelectorAll(`meta[name="${E2E_FIXTURE_META.name}"]`);
-  return m.length === 1 && (m[0] as Element).getAttribute("content") === E2E_FIXTURE_META.content && (m[0] as Element).closest("head") !== null;
-}
-
 /** Pure evaluation (inputs injected; used by tests and by `currentLockStatus`). */
-export function evaluateLock(i: { record: unknown; e2eFixtureUnlock: boolean; doc?: Document | undefined; nowUtcMs: number }): LockStatus {
+export function evaluateLock(i: { record: unknown; e2eFixtureUnlock: boolean; fixtureMarkerPresent?: boolean; nowUtcMs: number }): LockStatus {
   if (i.e2eFixtureUnlock) {
-    if (hasFixtureMarker(i.doc)) return { unlocked: true, mode: "UNLOCKED_E2E_FIXTURE_ONLY", reasonsFa: [], record: null };
+    if (i.fixtureMarkerPresent === true) return { unlocked: true, mode: "UNLOCKED_E2E_FIXTURE_ONLY", reasonsFa: [], record: null };
     return { unlocked: false, mode: "LOCKED", reasonsFa: ["ساخت آزمایشی E2E فقط روی صفحهٔ FIXTURE محلی باز می‌شود؛ نشانهٔ FIXTURE در این صفحه نیست"], record: null };
   }
   if (i.record === null || i.record === undefined) {
@@ -119,7 +113,10 @@ export function evaluateLock(i: { record: unknown; e2eFixtureUnlock: boolean; do
   return { unlocked: true, mode: "UNLOCKED_PERMISSION_RECORDED", reasonsFa: [], record: v.record };
 }
 
-/** Lock status of THIS build on this page now. */
-export function currentLockStatus(nowUtcMs: number, doc?: Document): LockStatus {
-  return evaluateLock({ record: compiledPermissionRecord(), e2eFixtureUnlock: compiledE2eFixtureUnlock(), doc, nowUtcMs });
+/**
+ * Lock status of THIS build now. `fixtureMarkerPresent` comes from the page (extension/content
+ * hasFixtureMarker); it matters only in the E2E build.
+ */
+export function currentLockStatus(nowUtcMs: number, fixtureMarkerPresent = false): LockStatus {
+  return evaluateLock({ record: compiledPermissionRecord(), e2eFixtureUnlock: compiledE2eFixtureUnlock(), fixtureMarkerPresent, nowUtcMs });
 }

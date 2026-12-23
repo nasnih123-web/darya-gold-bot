@@ -23,7 +23,7 @@ if (!w.__dgLatencyBotLoaded) {
       if (!raw) return null;
       try {
         const j = JSON.parse(raw) as { id: string; direction: "BUY" | "SELL"; expectedNetLines: number; expiresAtUtcMs: number };
-        return { id: j.id, direction: j.direction, expectedNetLines: j.expectedNetLines, expiresAtUtcMs: j.expiresAtUtcMs, reason: "E2E FIXTURE signal" };
+        return { id: j.id, direction: j.direction, expectedNetLines: j.expectedNetLines, expiresAtUtcMs: j.expiresAtUtcMs, reason: "E2E FIXTURE signal", autoTradeEligible: true };
       } catch {
         return null;
       }

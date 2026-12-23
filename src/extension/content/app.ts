@@ -480,7 +480,7 @@ export class ContentApp {
     if (this.deps.testSignalSource) return this.deps.testSignalSource();
     const a = this.analysis;
     if (!a || !a.decision.direction || a.decision.expectedNetLines === null || a.decision.expiresAtUtcMs === null) return null;
-    return { id: `${a.computedAtUtcMs}-${a.decision.direction}`, direction: a.decision.direction, expectedNetLines: a.decision.expectedNetLines, expiresAtUtcMs: a.decision.expiresAtUtcMs, reason: `lag ${a.lag.lagSec ?? "?"}s, residual ${a.fair?.residualLines ?? "?"} lines` };
+    return { id: `${a.computedAtUtcMs}-${a.decision.direction}`, direction: a.decision.direction, expectedNetLines: a.decision.expectedNetLines, expiresAtUtcMs: a.decision.expiresAtUtcMs, autoTradeEligible: a.decision.autoTradeEligible === true, reason: `lag ${a.lag.lagSec ?? "?"}s, residual ${a.fair?.residualLines ?? "?"} lines` };
   }
 
   private async recordSample(s: MazanehSample): Promise<void> {

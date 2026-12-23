@@ -1,6 +1,7 @@
 // Build-level operational lock (1.1 remediation §12): a panel tick / USER_DECLARED is never permission.
 import { readFileSync, existsSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import { hasFixtureMarker } from "../extension/content/fixture-marker";
 import { currentLockStatus, evaluateLock, validatePermissionRecord, DEMO_SCOPE_URL, PERMISSION_SCHEMA } from "../core/execution/operational-lock";
 
 const NOW = Date.UTC(2026, 11, 23, 8);
@@ -46,14 +47,14 @@ describe("evaluateLock", () => {
     expect(evaluateLock({ record: VALID, e2eFixtureUnlock: false, nowUtcMs: NOW })).toMatchObject({ unlocked: true, mode: "UNLOCKED_PERMISSION_RECORDED" });
   });
   it("E2E build opens ONLY on a page with the local FIXTURE marker in <head>", () => {
-    expect(evaluateLock({ record: null, e2eFixtureUnlock: true, doc: fixtureDoc(true), nowUtcMs: NOW }).unlocked).toBe(true);
-    expect(evaluateLock({ record: null, e2eFixtureUnlock: true, doc: fixtureDoc(false), nowUtcMs: NOW }).unlocked).toBe(false);
+    expect(evaluateLock({ record: null, e2eFixtureUnlock: true, fixtureMarkerPresent: hasFixtureMarker(fixtureDoc(true)), nowUtcMs: NOW }).unlocked).toBe(true);
+    expect(evaluateLock({ record: null, e2eFixtureUnlock: true, fixtureMarkerPresent: hasFixtureMarker(fixtureDoc(false)), nowUtcMs: NOW }).unlocked).toBe(false);
     expect(evaluateLock({ record: null, e2eFixtureUnlock: true, nowUtcMs: NOW }).unlocked).toBe(false);
     const body = new JSDOM('<html><head></head><body><meta name="dg-e2e-fixture" content="LOCAL-FIXTURE-NOT-DARYAGOLD"></body></html>').window.document;
-    expect(evaluateLock({ record: null, e2eFixtureUnlock: true, doc: body, nowUtcMs: NOW }).unlocked).toBe(false);
+    expect(evaluateLock({ record: null, e2eFixtureUnlock: true, fixtureMarkerPresent: hasFixtureMarker(body), nowUtcMs: NOW }).unlocked).toBe(false);
   });
   it("the compiled status in an unbuilt (test) context is LOCKED", () => {
-    expect(currentLockStatus(NOW, fixtureDoc(true)).unlocked).toBe(false);
+    expect(currentLockStatus(NOW, true).unlocked).toBe(false);
   });
 });
 

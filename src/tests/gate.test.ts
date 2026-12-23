@@ -40,7 +40,7 @@ async function inputs(over: Partial<GateInputs> = {}, snapPatch: Partial<PageSna
     snap,
     machine: ARMED,
     risk: await riskFor(snap, settings),
-    signal: { id: "s", direction: "BUY", expectedNetLines: 20, expiresAtUtcMs: T + 30_000, reason: "FIXTURE" },
+    signal: { id: "s", direction: "BUY", expectedNetLines: 20, expiresAtUtcMs: T + 30_000, reason: "FIXTURE", autoTradeEligible: true },
     storageError: false,
     abnormalMarket: false,
     priceSilenceLimitMs: 120_000,
@@ -80,7 +80,8 @@ describe("entry gate — all ten conditions", () => {
     ["G8_OUNCE", "aging ounce", () => inputs({}, { ounceFreshness: "AGING" })],
     ["G9_NET_EDGE", "no signal", () => inputs({ signal: null })],
     ["G9_NET_EDGE", "expired signal", () => inputs({ nowUtcMs: T + 31_000 })],
-    ["G9_NET_EDGE", "edge below minimum", async () => ({ ...(await inputs()), signal: { id: "s", direction: "BUY", expectedNetLines: 1, expiresAtUtcMs: T + 30_000, reason: "x" } })],
+    ["G9_NET_EDGE", "edge below minimum", async () => ({ ...(await inputs()), signal: { id: "s", direction: "BUY", expectedNetLines: 1, expiresAtUtcMs: T + 30_000, reason: "x", autoTradeEligible: true } })],
+    ["G9_NET_EDGE", "no-FX / prior-only signal (autoTradeEligible=false)", async () => ({ ...(await inputs()), signal: { id: "s", direction: "BUY", expectedNetLines: 40, expiresAtUtcMs: T + 30_000, reason: "x", autoTradeEligible: false } })],
     ["G10_RISK", "emergency stop", () => inputs({ machine: { ...ARMED, emergencyStop: true } })],
     ["G10_RISK", "abnormal market", () => inputs({ abnormalMarket: true })],
   ];
