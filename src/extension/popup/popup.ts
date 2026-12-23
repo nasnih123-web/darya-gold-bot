@@ -8,6 +8,7 @@ import { buildBundle, eventsCsv, mazanehCsv, ounceCsv, type ExportEvent } from "
 import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align";
 import { walkForward } from "../../core/simulation/sim";
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
+import { tradesBundle, tradesCsv, type TradeRecord } from "../../core/execution/trade-record";
 
 const $ = (id: string) => document.getElementById(id);
 
@@ -35,6 +36,9 @@ async function prepareExport(): Promise<void> {
     link(out, `CSV مظنه (${maz.length})`, mazanehCsv(bundle.mazaneh, "REAL_LOGGED"), `darya-mazaneh-${stamp}.csv`, "text/csv");
     link(out, `CSV اونس (${oun.length})`, ounceCsv(bundle.ounce, "REAL_LOGGED"), `darya-ounce-${stamp}.csv`, "text/csv");
     link(out, `CSV رویدادها (${ev.length})`, eventsCsv(bundle.events, "REAL_LOGGED"), `darya-events-${stamp}.csv`, "text/csv");
+    const trades = (await db.all<TradeRecord>("trades")).sort((a, b) => a.createdAtUtcMs - b.createdAtUtcMs);
+    link(out, `JSON معاملات دمو (${trades.length})`, JSON.stringify(tradesBundle(trades, Date.now()), null, 1), `darya-trades-${stamp}.json`, "application/json");
+    link(out, `CSV معاملات دمو (${trades.length})`, tradesCsv(trades), `darya-trades-${stamp}.csv`, "text/csv");
     status.textContent = "پیوندها آماده‌اند؛ برای ذخیره روی هرکدام کلیک کنید.";
   } finally {
     db.close();

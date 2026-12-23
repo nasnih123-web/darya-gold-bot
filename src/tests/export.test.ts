@@ -84,3 +84,23 @@ describe("CSV / JSON export", () => {
     expect(b.exportedAtIso).toBe("2026-12-23T08:00:00.000Z");
   });
 });
+
+describe("demo trade export (§17)", () => {
+  it("CSV has every §17 column, joins lists, escapes text, and JSON bundle is labelled", async () => {
+    const { TRADE_CSV_COLUMNS, tradesCsv, tradesBundle } = await import("../core/execution/trade-record");
+    const need = ["id", "createdAtUtcMs", "side", "volume", "entryDisplayedPrice", "entryPriceKind", "exitDisplayedPrice", "exitPriceKind", "bid", "ask", "totalBalanceBefore", "portfolioBefore", "totalBalanceAfter", "portfolioAfter", "blockedBefore", "blockedAfterEntry", "estimatedSpreadCostToman", "detectedActualCostToman", "theoreticalGrossToman", "theoreticalNetToman", "actualPnlToman", "takeProfitToman", "stopLossToman", "entryReason", "exitReason", "durationMs", "model", "strategyVersion", "dataQuality", "pageConfirmation"];
+    for (const c of need) expect(TRADE_CSV_COLUMNS).toContain(c);
+    const row = Object.fromEntries(TRADE_CSV_COLUMNS.map((c) => [c, null])) as Record<string, unknown>;
+    Object.assign(row, { provenance: "FIXTURE_TEST_DATA", id: "t1", createdAtUtcMs: 1, side: "BUY", volume: 1, entryReason: 'a,"b"', contaminationReasons: ["X", "Y"], actualPnlContaminated: true, pageConfirmation: "NOT_OPENED", exitReason: "=cmd" });
+    const csv = tradesCsv([row as never]);
+    const [head, line] = csv.trim().split("\r\n");
+    expect(head!.split(",")).toEqual([...TRADE_CSV_COLUMNS]);
+    expect(line).toContain('"a,""b"""');
+    expect(line).toContain("X|Y");
+    expect(line).toContain("true");
+    expect(line).toContain("'=cmd");
+    const b = tradesBundle([row as never], 0);
+    expect(b.kind).toBe("DEMO_TRADES");
+    expect(b.note).toMatch(/NOT_OPENED/);
+  });
+});
