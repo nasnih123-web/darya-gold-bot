@@ -189,5 +189,4 @@ describe("accounting — spec §7.2 samples (FIXTURE: user-reported numbers)", (
     expect(() => executablePnlToman({ side: "BUY", entryExecutable: -1, exitExecutable: 1, volume: 1 }, VPL)).toThrow(RangeError);
     expect(() => linesToToman(Number.NaN, 1, VPL)).toThrow(RangeError);
   });
-  it.todo("reconcile raw 115,000 vs final 391,000 for sample 1 — DOCUMENTED CONFLICT: origin of the 115,000 raw figure is unknown (see PHASE_0_AUDIT §2.5); no formula is fabricated");
 });
