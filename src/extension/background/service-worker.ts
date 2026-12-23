@@ -12,6 +12,10 @@ import type { WsLike } from "../../core/market-data/providers/provider-interface
 import { reconcileGenericScripts } from "./site-scripts";
 import { SITES_KEYS } from "../../sites/registry";
 import { isGenericSiteConfig, type GenericSiteConfig } from "../../sites/generic-adapter";
+import { CopierLink } from "./copier-link";
+import { COPIER_KEYS, DEFAULT_COPIER_CONFIG, isCopierCommand, isCopierConfig, isCopierMsg } from "../../core/copier/state";
+import { hiResNow } from "../../core/copier/protocol";
+import type { LatencyRecord } from "../../core/copier/latency";
 
 const kv = new TypedStore(new ChromeStorageBackend());
 let dbp: Promise<HistoryDb> | null = null;
@@ -69,8 +73,43 @@ const handle = createHandler({
   openDb: db,
 });
 
+// 1.3 TRADE COPIER: the only connection to the LOCAL relay (ws://127.0.0.1:<port> from the pairing code).
+const copier = new CopierLink({
+  ws: (url) => new WebSocket(url) as unknown as WsLike,
+  now: hiResNow,
+  getConfig: async () => (await kv.read(COPIER_KEYS.config, isCopierConfig)) ?? DEFAULT_COPIER_CONFIG,
+  writeLink: (st) => kv.write(COPIER_KEYS.link, st),
+  appendLatency: async (r) => {
+    const list = (await kv.read(COPIER_KEYS.latency, (x: unknown): x is LatencyRecord[] => Array.isArray(x))) ?? [];
+    await kv.write(COPIER_KEYS.latency, [...list, r].slice(-200));
+  },
+  sendToTab: async (tabId, m) => {
+    await chrome.tabs.sendMessage(tabId, m);
+  },
+  setBadge: (text, color) => {
+    void chrome.action.setBadgeText({ text }).catch(() => undefined);
+    void chrome.action.setBadgeBackgroundColor({ color }).catch(() => undefined);
+  },
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+});
+void copier.reload();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (COPIER_KEYS.config in changes) void copier.reload();
+  if (COPIER_KEYS.command in changes) {
+    void kv.read(COPIER_KEYS.command, isCopierCommand).then((c) => {
+      if (c?.cmd === "RESET") void copier.clearHalt();
+    });
+  }
+});
+
 chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
+  if (isCopierMsg(msg)) {
+    void copier.onPageMessage(msg, sender.tab?.id).then(sendResponse);
+    return true;
+  }
   void handle(msg, sender.url ?? sender.tab?.url).then(sendResponse);
   return true; // async response
 });

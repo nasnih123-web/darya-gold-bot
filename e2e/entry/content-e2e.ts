@@ -9,6 +9,7 @@ import { ContentApp } from "../../src/extension/content/app";
 import { ChromeStorageBackend, TypedStore } from "../../src/storage/kv";
 import type { Request, Response } from "../../src/extension/messages";
 import type { EntrySignal } from "../../src/core/execution/gate";
+import { COPIER_KEYS, isCopierConfig, isCopierMsg, type CopierMsg } from "../../src/core/copier/state";
 
 const w = window as unknown as { __dgLatencyBotLoaded?: boolean };
 if (!w.__dgLatencyBotLoaded) {
@@ -18,6 +19,7 @@ if (!w.__dgLatencyBotLoaded) {
     win: window,
     kv: new TypedStore(new ChromeStorageBackend()),
     send: (req: Request) => chrome.runtime.sendMessage<Request, Response>(req),
+    copierSend: (m: CopierMsg) => chrome.runtime.sendMessage(m),
     testSignalSource: (): EntrySignal | null => {
       const raw = document.documentElement.getAttribute("data-e2e-signal");
       if (!raw) return null;
@@ -30,4 +32,16 @@ if (!w.__dgLatencyBotLoaded) {
     },
   });
   void app.init();
+  // 1.3 TRADE COPIER wiring — identical to src/extension/content/main.ts.
+  const kv = new TypedStore(new ChromeStorageBackend());
+  chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
+    if (sender.id !== chrome.runtime.id || sender.tab || !isCopierMsg(msg)) return false;
+    void app.copier?.onMessage(msg);
+    return false;
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !app.copier) return;
+    if (COPIER_KEYS.config in changes) void kv.read(COPIER_KEYS.config, isCopierConfig).then((c) => c && app.copier?.applyConfig(c));
+    if (COPIER_KEYS.command in changes) void kv.read(COPIER_KEYS.command, (x: unknown): x is unknown => x !== null).then((c) => app.copier?.onCommand(c));
+  });
 }

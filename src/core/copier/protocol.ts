@@ -58,6 +58,10 @@ export type CopierBody =
       readonly result: "CONFIRMED" | "FAILED" | "SKIPPED" | "HALTED";
       readonly detailFa: string;
       readonly timing: LatencyTiming;
+      /** Which leader event kind this answers. */
+      readonly actionKind: "OPEN" | "CLOSE" | "OTHER";
+      /** FIXTURE when the follower page carries the local fixture marker; DEMO otherwise. */
+      readonly label: "FIXTURE" | "DEMO";
     };
 
 /** All wall times are high-resolution epoch ms (performance.timeOrigin + performance.now()) on ONE PC. */
@@ -184,7 +188,10 @@ export function isBody(x: unknown): x is CopierBody {
     case "HALT":
       return isStr(b["reasonFa"], 600) && isStr(b["code"], 60);
     case "ACK":
-      return isStr(b["leaderEventId"], 80) && ["CONFIRMED", "FAILED", "SKIPPED", "HALTED"].includes(b["result"] as string) && typeof b["detailFa"] === "string" && (b["detailFa"] as string).length <= 600 && isTiming(b["timing"]);
+      return (
+        isStr(b["leaderEventId"], 80) && ["CONFIRMED", "FAILED", "SKIPPED", "HALTED"].includes(b["result"] as string) && typeof b["detailFa"] === "string" && (b["detailFa"] as string).length <= 600 && isTiming(b["timing"]) &&
+        ["OPEN", "CLOSE", "OTHER"].includes(b["actionKind"] as string) && (b["label"] === "FIXTURE" || b["label"] === "DEMO")
+      );
     default:
       return false;
   }

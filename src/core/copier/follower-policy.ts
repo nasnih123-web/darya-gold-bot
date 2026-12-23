@@ -42,6 +42,8 @@ export interface FollowerDoc {
   /** Completed open+close cycles (both confirmed) — counted toward the real-market lock (demo only). */
   readonly cyclesOk: number;
   readonly armedAtMs: number | null;
+  /** Reasons the last pre-flight failed (shown in the follower popup). */
+  readonly preflightFa?: readonly string[];
 }
 
 export const EMPTY_FOLLOWER: FollowerDoc = Object.freeze({ v: 1, status: "OFF", session: null, lastSeq: 0, copies: [], halt: null, cyclesOk: 0, armedAtMs: null });

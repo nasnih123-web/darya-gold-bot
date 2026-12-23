@@ -204,6 +204,17 @@ describe("execution only through the PageActuator boundary", () => {
     expect(app).not.toMatch(/this\.actuator\.request(Entry|Close)\(/);
     expect(app).toMatch(/new TradeEngine\(\{[^}]*actuator: this\.actuator/);
   });
+  it("1.3 copier controller: the actuator is used only by the FOLLOWER paths (doOpen/doClose), once each; never the latency-bot requests; the leader paths hold no actuator call", () => {
+    const cp = strip(readFileSync("src/extension/content/copier.ts", "utf8"));
+    expect(cp.match(/actuator\.requestCopyOpen\(/g)).toHaveLength(1);
+    expect(cp.match(/actuator\.requestCopyClose\(/g)).toHaveLength(1);
+    expect(cp).not.toMatch(/requestEntry\(|requestClose\(/);
+    expect(body(cp, /private async doOpen\(/)).toMatch(/actuator\.requestCopyOpen\(/);
+    expect(body(cp, /private async doClose\(/)).toMatch(/actuator\.requestCopyClose\(/);
+    for (const sig of [/observeLeader\(\): LeaderEvent\[\]/, /private async emitLeader\(/, /snapshot\(\): LeaderSnapshot/, /private startLeader\(/]) expect(body(cp, sig)).not.toMatch(/actuator/);
+    // the copier controller is constructed only by the content app, with the gated actuator
+    expect(SRC.filter((f) => /new CopierController\(/.test(strip(readFileSync(f, "utf8")))).map(rel)).toEqual(["src/extension/content/app.ts"]);
+  });
   it("the engine asks for an entry only in tryEnter, after the gate passed and ENTRY_PENDING (with counter) was persisted", () => {
     const eng = strip(readFileSync("src/core/execution/engine.ts", "utf8"));
     expect(eng.match(/actuator\.requestEntry\(/g)).toHaveLength(1);

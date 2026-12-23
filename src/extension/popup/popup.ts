@@ -16,6 +16,7 @@ import type { SiteSample } from "../../storage/history-db";
 import { toCsv, isoUtc } from "../../core/export/export";
 import { renderLiveOunce, renderSources } from "./sources";
 import { renderSites } from "./sites";
+import { renderCopier } from "./copier-view";
 import type { Request, Response } from "../messages";
 
 const $ = (id: string) => document.getElementById(id);
@@ -141,3 +142,7 @@ if (live) {
 
 const sitesRoot = $("sites");
 if (sitesRoot) void renderSites(sitesRoot).catch((e: unknown) => { sitesRoot.textContent = `خطا: ${String(e)}`; });
+
+// 1.3: trade copier between the owner's two accounts (config + status only; nothing here touches a page).
+const copierRoot = $("copier");
+if (copierRoot) void renderCopier(copierRoot).catch((e: unknown) => { copierRoot.textContent = `خطا: ${String(e)}`; });

@@ -21,6 +21,9 @@ import { POSITION_STATES, type BotState } from "../../core/execution/state";
 import { TradeEngine } from "../../core/execution/engine";
 import type { EntryRequest } from "../../core/execution/actuator";
 import { DomPageActuator } from "./dom-actuator";
+import { CopierController } from "./copier";
+import type { CopierMsg } from "../../core/copier/state";
+import { hiResNow } from "../../core/copier/protocol";
 import { fingerprintTradeClose, isTradeCloseCalibration, tradeCloseCalibrationStatus, TRADE_CLOSE_STATUS_FA, type TradeCloseCalibration } from "./open-trades";
 import { GATE_FA, HALT_CAUSE_FA, type EntrySignal, type PageSnapshot } from "../../core/execution/gate";
 import type { PickField, PositionPanelView } from "../panel/panel";
@@ -67,6 +70,8 @@ export interface AppDeps {
   readonly testSignalSource?: () => EntrySignal | null;
   /** 1.2: the site adapter (this controller is the DaryaGold demo-mazaneh adapter's; default). */
   readonly adapter?: SiteAdapter;
+  /** 1.3 TRADE COPIER: messages to the service worker's copier link (absent ⇒ no copier on this page). */
+  readonly copierSend?: (m: CopierMsg) => Promise<unknown>;
 }
 
 interface PersistedBot {
@@ -139,6 +144,8 @@ export class ContentApp {
   controls: ControlCalibration = {};
   tradeClose: TradeCloseCalibration | null = null;
   readonly actuator: DomPageActuator;
+  /** 1.3 TRADE COPIER controller (leader: observe only; follower: copies through the gated actuator). */
+  readonly copier: CopierController | null;
   controlStatus: Partial<Record<ControlField, ControlStatus>> = {};
   volume: number | null = null;
   storageOk = true;
@@ -196,6 +203,12 @@ export class ContentApp {
     return this.store.doc.machine.emergencyStop;
   }
 
+  /** 1.3: the latency-bot machine is idle (not armed, no position) — the copier and the bot never act together. */
+  strategyIdle(): boolean {
+    const m = this.store.doc.machine;
+    return (m.state === "STOPPED" || m.state === "COLLECTING" || m.state === "DRY_RUN") && m.armedAtUtcMs === null && m.position === null;
+  }
+
   /** Round-trip cost (lines) used for the risk view: the analysis value when available, else the configured/displayed-spread model. */
   costLines(): number {
     if (this.analysis) return this.analysis.decision.costLines;
@@ -226,7 +239,21 @@ export class ContentApp {
       freshEntryGate: (req) => this.freshEntryGate(req),
       pageTpSlLevels: (req) => this.pageTpSlLevels(req),
       log: (l, c, t) => this.log(l, c, t),
+      copierTpSlConfirmed: () => this.copier?.config.tpSlMeaningConfirmed === true,
+      strategyIdle: () => this.strategyIdle(),
     });
+    this.copier = deps.copierSend
+      ? new CopierController({
+          doc: deps.doc,
+          win: deps.win,
+          kv: deps.kv,
+          send: deps.copierSend,
+          actuator: this.actuator,
+          strategyIdle: () => this.strategyIdle(),
+          now: hiResNow,
+          log: (l, c, t) => this.log(l, c, t),
+        })
+      : null;
     this.engine = new TradeEngine({ store: this.store, risk: this.risk, actuator: this.actuator, now: () => this.sched.now(), log: (l, c, t) => this.log(l, c, t), priceSilenceLimitMs: this.priceSilenceLimitMs, strategyVersion: "latency-1.1.0-dev" });
     this.panel = new Panel(deps.doc, {
       onStart: () => void this.start(),
@@ -281,6 +308,14 @@ export class ContentApp {
     }
     this.route.start();
     await this.onRoute(this.deps.win.location.href);
+    // 1.3 TRADE COPIER: only on the exact demo mazaneh page (the follower actuator re-checks the URL anyway).
+    if (this.copier && this.adapter.matchesUrl(this.deps.win.location.href)) {
+      try {
+        await this.copier.init();
+      } catch {
+        this.log("error", "COPIER_INIT", "راه‌اندازی کپی معامله ناموفق بود؛ کپی در این صفحه غیرفعال است.");
+      }
+    }
   }
 
   private async onRoute(href: string): Promise<void> {
