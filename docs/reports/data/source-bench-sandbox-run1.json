@@ -1,0 +1,203 @@
+{
+  "label": "SANDBOX",
+  "startedAtIso": "2026-12-23T08:06:54.997Z",
+  "seconds": 95,
+  "clock": {
+    "before": [
+      {
+        "url": "https://www.google.com",
+        "localMinusServerMs": -453,
+        "rttMs": 99,
+        "resolutionMs": 1000
+      },
+      {
+        "url": "https://www.cloudflare.com",
+        "localMinusServerMs": -291,
+        "rttMs": 225,
+        "resolutionMs": 1000
+      }
+    ],
+    "after": [
+      {
+        "url": "https://www.google.com",
+        "localMinusServerMs": -135,
+        "rttMs": 49,
+        "resolutionMs": 1000
+      },
+      {
+        "url": "https://www.cloudflare.com",
+        "localMinusServerMs": -78,
+        "rttMs": 65,
+        "resolutionMs": 1000
+      }
+    ]
+  },
+  "sources": {
+    "deriv-ws": {
+      "url": "wss://ws.derivws.com/websockets/v3?app_id=1089",
+      "openedAfterMs": null,
+      "closeInfo": null,
+      "error": "HTTP 530 before upgrade",
+      "framesLog": [],
+      "rawEvents": 0,
+      "summary": {
+        "events": 0,
+        "distinctPriceChanges": 0,
+        "duplicatePct": null,
+        "missingTimestampPct": null,
+        "stalePct": null,
+        "publishIntervalMs": null,
+        "receiveIntervalMs": null,
+        "receiveMinusPublishMs": null,
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "pingRttMs": null
+    },
+    "binance-paxg-ws": {
+      "url": "wss://stream.binance.com:9443/ws/paxgusdt@trade",
+      "openedAfterMs": null,
+      "closeInfo": null,
+      "error": "HTTP 451 before upgrade",
+      "framesLog": [],
+      "rawEvents": 0,
+      "summary": {
+        "events": 0,
+        "distinctPriceChanges": 0,
+        "duplicatePct": null,
+        "missingTimestampPct": null,
+        "stalePct": null,
+        "publishIntervalMs": null,
+        "receiveIntervalMs": null,
+        "receiveMinusPublishMs": null,
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "pingRttMs": null
+    },
+    "swissquote-http": {
+      "url": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
+      "pollEveryMs": 1000,
+      "requests": 95,
+      "errors": [],
+      "errorCount": 0,
+      "newPublications": 95,
+      "publishTimestampChangeMs": {
+        "n": 94,
+        "mean": 998,
+        "median": 998,
+        "p95": 1452,
+        "p99": 1638,
+        "min": 142,
+        "max": 1638
+      },
+      "summary": {
+        "events": 95,
+        "distinctPriceChanges": 75,
+        "duplicatePct": 20,
+        "missingTimestampPct": 0,
+        "stalePct": 0,
+        "publishIntervalMs": {
+          "n": 75,
+          "mean": 1251,
+          "median": 1031,
+          "p95": 2516,
+          "p99": 4014,
+          "min": 552,
+          "max": 4014
+        },
+        "receiveIntervalMs": {
+          "n": 75,
+          "mean": 1247,
+          "median": 1000,
+          "p95": 2002,
+          "p99": 3987,
+          "min": 528,
+          "max": 3987
+        },
+        "receiveMinusPublishMs": {
+          "n": 95,
+          "mean": 138,
+          "median": 75,
+          "p95": 502,
+          "p99": 897,
+          "min": -28,
+          "max": 897
+        },
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "note": "HTTP polling used ONLY to measure how often the provider's own timestamp changes; poll period bounds the resolution."
+    },
+    "gold-api-http": {
+      "url": "https://api.gold-api.com/price/XAU",
+      "pollEveryMs": 5000,
+      "requests": 19,
+      "errors": [],
+      "errorCount": 0,
+      "newPublications": 4,
+      "publishTimestampChangeMs": {
+        "n": 3,
+        "mean": 30000,
+        "median": 30000,
+        "p95": 30000,
+        "p99": 30000,
+        "min": 30000,
+        "max": 30000
+      },
+      "summary": {
+        "events": 4,
+        "distinctPriceChanges": 3,
+        "duplicatePct": 0,
+        "missingTimestampPct": 0,
+        "stalePct": 25,
+        "publishIntervalMs": {
+          "n": 3,
+          "mean": 30000,
+          "median": 30000,
+          "p95": 30000,
+          "p99": 30000,
+          "min": 30000,
+          "max": 30000
+        },
+        "receiveIntervalMs": {
+          "n": 3,
+          "mean": 24991,
+          "median": 29999,
+          "p95": 30004,
+          "p99": 30004,
+          "min": 14971,
+          "max": 30004
+        },
+        "receiveMinusPublishMs": {
+          "n": 4,
+          "mean": 6158,
+          "median": 2400,
+          "p95": 17430,
+          "p99": 17430,
+          "min": 2399,
+          "max": 17430
+        },
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "note": "HTTP polling used ONLY to measure how often the provider's own timestamp changes; poll period bounds the resolution."
+    },
+    "goldprice-ws-probe": {
+      "noOrigin": {
+        "frames": [
+          "{\"type\":\"error\",\"code\":\"unauthenticated\",\"message\":\"api_key missing or empty. Get a free key at https://goldprice.dev/signup\"}"
+        ],
+        "result": "closed 4401 "
+      },
+      "chromeExtensionOrigin": {
+        "frames": [
+          "{\"type\":\"error\",\"code\":\"unauthenticated\",\"message\":\"api_key missing or empty. Get a free key at https://goldprice.dev/signup\"}"
+        ],
+        "result": "closed 4401 "
+      },
+      "note": "No API key was sent (empty string). This only shows the server's protocol answer, never price data."
+    }
+  },
+  "finishedAtIso": "2026-12-23T08:08:30.454Z"
+}

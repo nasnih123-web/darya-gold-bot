@@ -1,0 +1,288 @@
+{
+  "label": "SANDBOX",
+  "startedAtIso": "2026-12-23T08:13:24.502Z",
+  "seconds": 100,
+  "clock": {
+    "before": [
+      {
+        "url": "https://www.google.com",
+        "localMinusServerMs": 49,
+        "rttMs": 91,
+        "resolutionMs": 1000
+      },
+      {
+        "url": "https://www.cloudflare.com",
+        "localMinusServerMs": 126,
+        "rttMs": 63,
+        "resolutionMs": 1000
+      }
+    ],
+    "after": [
+      {
+        "url": "https://www.google.com",
+        "localMinusServerMs": 186,
+        "rttMs": 48,
+        "resolutionMs": 1000
+      },
+      {
+        "url": "https://www.cloudflare.com",
+        "localMinusServerMs": 239,
+        "rttMs": 58,
+        "resolutionMs": 1000
+      }
+    ]
+  },
+  "sources": {
+    "deriv-ws": {
+      "url": "wss://ws.derivws.com/websockets/v3?app_id=1089",
+      "openedAfterMs": null,
+      "closeInfo": null,
+      "error": "HTTP 530 before upgrade",
+      "framesLog": [],
+      "rawEvents": 0,
+      "summary": {
+        "events": 0,
+        "distinctPriceChanges": 0,
+        "duplicatePct": null,
+        "missingTimestampPct": null,
+        "stalePct": null,
+        "publishIntervalMs": null,
+        "receiveIntervalMs": null,
+        "receiveMinusPublishMs": null,
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "pingRttMs": null
+    },
+    "kraken-paxg-ws": {
+      "url": "wss://ws.kraken.com/v2",
+      "openedAfterMs": 691,
+      "closeInfo": null,
+      "error": null,
+      "framesLog": [
+        "{\"channel\":\"status\",\"type\":\"update\",\"data\":[{\"version\":\"2.0.10\",\"system\":\"online\",\"api_version\":\"v2\",\"connection_id\":25925934433180544,\"upcoming_maintenance\":[],\"emergency\":[]}]}",
+        "{\"method\":\"subscribe\",\"result\":{\"channel\":\"book\",\"depth\":10,\"snapshot\":true,\"symbol\":\"PAXG/USD\"},\"success\":true,\"time_in\":\"2026-12-23T08:13:25.371376Z\",\"time_out\":\"2026-12-23T08:13:25.371417Z\"}",
+        "{\"channel\":\"heartbeat\"}",
+        "{\"channel\":\"heartbeat\"}",
+        "{\"channel\":\"heartbeat\"}",
+        "{\"channel\":\"heartbeat\"}",
+        "{\"channel\":\"heartbeat\"}",
+        "{\"channel\":\"heartbeat\"}"
+      ],
+      "rawEvents": 2421,
+      "summary": {
+        "events": 2421,
+        "distinctPriceChanges": 18,
+        "duplicatePct": 99.2,
+        "missingTimestampPct": 0,
+        "stalePct": 0,
+        "publishIntervalMs": {
+          "n": 18,
+          "mean": 4587,
+          "median": 163,
+          "p95": 43034,
+          "p99": 43034,
+          "min": 0,
+          "max": 43034
+        },
+        "receiveIntervalMs": {
+          "n": 18,
+          "mean": 4576,
+          "median": 164,
+          "p95": 43030,
+          "p99": 43030,
+          "min": 0,
+          "max": 43030
+        },
+        "receiveMinusPublishMs": {
+          "n": 2421,
+          "mean": -15,
+          "median": -21,
+          "p95": 7,
+          "p99": 146,
+          "min": -27,
+          "max": 232
+        },
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "pingRttMs": null
+    },
+    "wallex-usdttmn-ws": {
+      "url": "wss://api.wallex.ir/connection/websocket",
+      "openedAfterMs": 866,
+      "closeInfo": null,
+      "error": null,
+      "framesLog": [
+        "{\"id\":1,\"connect\":{\"client\":\"8377de1f-7792-4bb5-a5c6-c01bac59a086\",\"version\":\"6.9.1 OSS\",\"ping\":25,\"pong\":true}}",
+        "{\"id\":2,\"subscribe\":{}}",
+        "{}",
+        "{}",
+        "{}",
+        "{}"
+      ],
+      "rawEvents": 33,
+      "summary": {
+        "events": 33,
+        "distinctPriceChanges": 20,
+        "duplicatePct": 36.4,
+        "missingTimestampPct": 0,
+        "stalePct": 0,
+        "publishIntervalMs": {
+          "n": 20,
+          "mean": 4400,
+          "median": 1000,
+          "p95": 11000,
+          "p99": 33000,
+          "min": 0,
+          "max": 33000
+        },
+        "receiveIntervalMs": {
+          "n": 20,
+          "mean": 4398,
+          "median": 845,
+          "p95": 10701,
+          "p99": 33325,
+          "min": 0,
+          "max": 33325
+        },
+        "receiveMinusPublishMs": {
+          "n": 33,
+          "mean": 502,
+          "median": 470,
+          "p95": 1000,
+          "p99": 1040,
+          "min": 95,
+          "max": 1040
+        },
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "pingRttMs": null
+    },
+    "swissquote-http": {
+      "url": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
+      "pollEveryMs": 1000,
+      "requests": 100,
+      "errors": [],
+      "errorCount": 0,
+      "newPublications": 99,
+      "publishTimestampChangeMs": {
+        "n": 98,
+        "mean": 1003,
+        "median": 1002,
+        "p95": 1506,
+        "p99": 1652,
+        "min": 119,
+        "max": 1652
+      },
+      "summary": {
+        "events": 99,
+        "distinctPriceChanges": 80,
+        "duplicatePct": 18.2,
+        "missingTimestampPct": 0,
+        "stalePct": 0,
+        "publishIntervalMs": {
+          "n": 80,
+          "mean": 1220,
+          "median": 1028,
+          "p95": 2015,
+          "p99": 4021,
+          "min": 398,
+          "max": 4021
+        },
+        "receiveIntervalMs": {
+          "n": 80,
+          "mean": 1221,
+          "median": 1000,
+          "p95": 2002,
+          "p99": 4001,
+          "min": 678,
+          "max": 4001
+        },
+        "receiveMinusPublishMs": {
+          "n": 99,
+          "mean": 174,
+          "median": 73,
+          "p95": 620,
+          "p99": 933,
+          "min": -20,
+          "max": 933
+        },
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "note": "HTTP polling used ONLY to measure how often the provider's own timestamp changes; poll period bounds the resolution."
+    },
+    "gold-api-http": {
+      "url": "https://api.gold-api.com/price/XAU",
+      "pollEveryMs": 5000,
+      "requests": 20,
+      "errors": [],
+      "errorCount": 0,
+      "newPublications": 4,
+      "publishTimestampChangeMs": {
+        "n": 3,
+        "mean": 30000,
+        "median": 30000,
+        "p95": 30000,
+        "p99": 30000,
+        "min": 30000,
+        "max": 30000
+      },
+      "summary": {
+        "events": 4,
+        "distinctPriceChanges": 3,
+        "duplicatePct": 0,
+        "missingTimestampPct": 0,
+        "stalePct": 25,
+        "publishIntervalMs": {
+          "n": 3,
+          "mean": 30000,
+          "median": 30000,
+          "p95": 30000,
+          "p99": 30000,
+          "min": 30000,
+          "max": 30000
+        },
+        "receiveIntervalMs": {
+          "n": 3,
+          "mean": 24996,
+          "median": 29996,
+          "p95": 30005,
+          "p99": 30005,
+          "min": 14988,
+          "max": 30005
+        },
+        "receiveMinusPublishMs": {
+          "n": 4,
+          "mean": 5487,
+          "median": 1734,
+          "p95": 16746,
+          "p99": 16746,
+          "min": 1731,
+          "max": 16746
+        },
+        "futureTimestampCount": 0,
+        "outOfOrderCount": 0
+      },
+      "note": "HTTP polling used ONLY to measure how often the provider's own timestamp changes; poll period bounds the resolution."
+    },
+    "goldprice-ws-probe": {
+      "noOrigin": {
+        "frames": [
+          "{\"type\":\"error\",\"code\":\"unauthenticated\",\"message\":\"api_key missing or empty. Get a free key at https://goldprice.dev/signup\"}"
+        ],
+        "result": "closed 4401 "
+      },
+      "chromeExtensionOrigin": {
+        "frames": [
+          "{\"type\":\"error\",\"code\":\"unauthenticated\",\"message\":\"api_key missing or empty. Get a free key at https://goldprice.dev/signup\"}"
+        ],
+        "result": "closed 4401 "
+      },
+      "note": "No API key was sent (empty string). This only shows the server's protocol answer, never price data."
+    }
+  },
+  "finishedAtIso": "2026-12-23T08:15:04.768Z"
+}

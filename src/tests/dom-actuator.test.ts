@@ -8,6 +8,10 @@ import { INITIAL_MACHINE, type MachineDoc, type Position } from "../core/executi
 import { DEFAULT_RISK_SETTINGS, type RiskSettings } from "../core/risk/profiles";
 import { GATE_IDS, type GateId, type GateResult } from "../core/execution/gate";
 import { FIXTURE_OPEN_TRADES_PAGE } from "./fixtures/open-trades-page";
+import { evaluateLock, type LockStatus } from "../core/execution/operational-lock";
+
+/** Unit tests inject an explicit lock status; production never does (build-level lock). */
+const TEST_UNLOCKED: LockStatus = { unlocked: true, mode: "UNLOCKED_E2E_FIXTURE_ONLY", reasonsFa: [], record: null };
 
 const URL_ = "https://daryagold.com/market/demo/mazaneh";
 
@@ -33,6 +37,7 @@ interface Rig {
   controls: ControlCalibration;
   tradeClose: TradeCloseCalibration | null;
   gate: () => GateResult;
+  lock: LockStatus | null;
   clicks: Record<string, number>;
   logs: string[];
 }
@@ -61,6 +66,7 @@ function rig(html = FIXTURE_OPEN_TRADES_PAGE, url = URL_): Rig {
     controls: { buyButton: fp("buyButton", ".btn-buy"), sellButton: fp("sellButton", ".btn-sell"), volumeInput: fp("volumeInput", "#vol"), tpInput: fp("tpInput", ".tp-in"), slInput: fp("slInput", ".sl-in") },
     tradeClose: tc.cal,
     gate: okGate,
+    lock: TEST_UNLOCKED,
     clicks,
     logs: [],
   };
@@ -76,6 +82,7 @@ function rig(html = FIXTURE_OPEN_TRADES_PAGE, url = URL_): Rig {
     freshEntryGate: () => r.gate(),
     pageTpSlLevels: () => ({ tp: 52_750, sl: 52_670 }),
     log: (_l, code, text) => r.logs.push(`${code}: ${text}`),
+    lockStatus: () => (r.lock ?? evaluateLock({ record: null, e2eFixtureUnlock: false, nowUtcMs: 1 })),
   };
   r.act = new DomPageActuator(deps);
   return r;
@@ -235,5 +242,37 @@ describe("close: one click on the calibrated button in the row of THIS position"
     r.doc.querySelector(".open-trade td")!.textContent = "فروش";
     await r.act.requestClose(ENTRY);
     expect(r.logs.some((l) => l.startsWith("ACTUATE_CLOSE_REFUSED") && l.includes("ردیفی با همین جهت و حجم پیدا نشد"))).toBe(true);
+  });
+});
+
+describe("1.1 build-level operational lock (USER_DECLARED is not permission)", () => {
+  it("no permission record ⇒ readiness blocked, no click even with the declaration ticked and every gate green", async () => {
+    const r = rig();
+    r.lock = null; // evaluateLock({record:null}) ⇒ LOCKED
+    expect(r.settings.ownerPermissionDeclared).toBe(true);
+    expect(r.act.canAct).toBe(false);
+    expect(r.act.readiness()[0]).toMatch(/قفل ساخت/);
+    expect(await r.act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    toClose(r);
+    expect(await r.act.requestClose({ tradeId: "t1", side: "BUY", volume: 1 })).toMatchObject({ status: "NOT_SENT" });
+    expect(total(r)).toBe(0);
+    expect(r.act.clicks).toBe(0);
+  });
+  it("without an injected status the actuator uses THIS build's compiled lock — locked under vitest (no defines)", async () => {
+    const dom = new JSDOM(FIXTURE_OPEN_TRADES_PAGE, { url: URL_ });
+    const base = rig();
+    const act = new DomPageActuator({
+      doc: dom.window.document, win: dom.window as unknown as Window, now: () => 1, machine: () => base.machine, settings: () => base.settings,
+      controls: () => base.controls, tradeClose: () => base.tradeClose, demoIndicator: () => undefined, freshEntryGate: () => okGate(), pageTpSlLevels: () => null, log: () => undefined,
+    });
+    expect(act.lock().unlocked).toBe(false);
+    expect(act.lock().mode).toBe("LOCKED");
+    expect(await act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    expect(act.clicks).toBe(0);
+  });
+  it("an INVALID permission record keeps the lock closed", () => {
+    const s = evaluateLock({ record: { schema: "dg-written-permission/1", issuer: "x" }, e2eFixtureUnlock: false, nowUtcMs: Date.UTC(2026, 11, 23) });
+    expect(s.unlocked).toBe(false);
+    expect(s.reasonsFa[0]).toMatch(/نامعتبر/);
   });
 });

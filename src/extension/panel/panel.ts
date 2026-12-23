@@ -410,7 +410,7 @@ export class Panel {
     pc.className = "owner-permission";
     pc.setAttribute("data-k", "set.ownerPermission");
     if (st.ownerPermissionDeclared) pc.setAttribute("checked", "");
-    prow.append(pc, el(d, "small", "", " اعلام مالک (USER_DECLARED): اجازهٔ کتبی پشتیبانی دریاگلد برای اتوماسیون در حساب دمو را دارم. این اعلام شخص من است؛ سند آن توسط سازندگان افزونه دیده نشده است. بدون این تیک هیچ کلیکی انجام نمی‌شود."));
+    prow.append(pc, el(d, "small", "", " اعلام مالک (USER_DECLARED): اجازهٔ کتبی پشتیبانی دریاگلد را دارم. این تیک سند مجوز نیست و به‌تنهایی هیچ کلیکی را فعال نمی‌کند: کلیک عملیاتی تا ثبت رکورد مجوز کتبی در مخزن (permission/WRITTEN_PERMISSION.json) و ساخت دوباره در سطح ساخت قفل است."));
     box.append(prow);
     const sel = (cls: string, label: string, opts: readonly (readonly [string, string])[], cur: string): HTMLSelectElement => {
       const row = el(d, "label", "row");

@@ -7,7 +7,11 @@
  * when any one fails:
  *   1. exact URL https://daryagold.com/market/demo/mazaneh (no www, no port, no credentials);
  *   2. the site-owned page heading «دمو(ی) معاملات مظنه» (outside every extension element);
- *   3. the owner-permission declaration box is ticked in the settings (USER_DECLARED, not verified);
+ *   0. the BUILD-LEVEL operational lock is open (src/core/execution/operational-lock.ts): this build was
+ *      produced with a valid written-permission record. A panel tick / USER_DECLARED is NOT permission;
+ *      without the record every click is refused and arming is refused (1.1 remediation, spec §12);
+ *   3. the owner-permission declaration box is ticked in the settings (USER_DECLARED, not verified;
+ *      necessary but never sufficient);
  *   4. the trade-row close button is calibrated (an entry that cannot be exited is never opened);
  *   5. entry: the user explicitly armed the demo (armedAtUtcMs), no emergency stop, the persisted
  *      machine is ENTRY_PENDING for THIS trade id with no earlier actuation, and a FRESH evaluation
@@ -34,6 +38,7 @@ import { verifyDemo } from "./demo-verify";
 import { denyReason, inOrderCard, norm } from "./hints";
 import { isExtensionOwned } from "./page-reader";
 import { readVolume, validateControl, type ControlCalibration } from "./controls";
+import { currentLockStatus, type LockStatus } from "../../core/execution/operational-lock";
 import { isTradeCloseCalibration, resolveTradeClose, TRADE_CLOSE_STATUS_FA, type TradeCloseCalibration } from "./open-trades";
 
 export interface DomActuatorDeps {
@@ -46,10 +51,15 @@ export interface DomActuatorDeps {
   readonly tradeClose: () => TradeCloseCalibration | null;
   readonly demoIndicator: () => string | undefined;
   /** Fresh, independent ten-condition gate from a NEW page read (machine treated as armed, no position). */
-  readonly freshEntryGate: (req: EntryRequest) => GateResult;
+  readonly freshEntryGate: (req: EntryRequest) => GateResult | Promise<GateResult>;
   /** PRICE_LEVELS mode only: TP / SL price levels for this entry, or null when they cannot be computed. */
   readonly pageTpSlLevels: (req: EntryRequest) => { readonly tp: number; readonly sl: number } | null;
   readonly log: LogFn;
+  /**
+   * Build-level operational lock. Production never passes it (defaults to this build's compiled
+   * status); unit tests inject an explicit status.
+   */
+  readonly lockStatus?: () => LockStatus;
 }
 
 export const DOM_ACTUATOR_ID = "dom-demo-1.0";
@@ -69,8 +79,15 @@ export class DomPageActuator implements PageActuator {
   constructor(private readonly d: DomActuatorDeps) {}
 
   /** Static blockers (no page state needed). Non-empty ⇒ arming is refused and nothing can act. */
+  /** Build-level lock status (see operational-lock.ts). */
+  lock(): LockStatus {
+    return this.d.lockStatus ? this.d.lockStatus() : currentLockStatus(this.d.now(), this.d.doc);
+  }
+
   readiness(): string[] {
     const r: string[] = [];
+    const lock = this.lock();
+    if (!lock.unlocked) r.push(...lock.reasonsFa);
     const s = this.d.settings();
     if (s.ownerPermissionDeclared !== true) r.push("اعلام مالک دربارهٔ اجازهٔ کتبی پشتیبانی در تنظیمات تیک نخورده است");
     if (!isTradeCloseCalibration(this.d.tradeClose())) r.push("دکمهٔ «بستن معامله» در ردیف «معاملات باز» کالیبره نشده (بدون راه خروج، ورود ممنوع است)");
@@ -160,7 +177,7 @@ export class DomPageActuator implements PageActuator {
     if (m.emergencyStop) return this.refuse("ENTRY", "توقف اضطراری فعال است");
     let gate: GateResult;
     try {
-      gate = this.d.freshEntryGate(req);
+      gate = await this.d.freshEntryGate(req);
     } catch (e) {
       return this.refuse("ENTRY", `ارزیابی دوبارهٔ دروازه شکست خورد: ${e instanceof Error ? e.message : String(e)}`);
     }
