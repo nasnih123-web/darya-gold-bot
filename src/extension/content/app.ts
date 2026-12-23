@@ -30,13 +30,15 @@ import type { ChartData, Request, Response } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
 import type { FeedsPublicStatus } from "../background/feeds";
 import { Panel, type PanelView } from "../panel/panel";
-import { verifyDemo, type DemoVerification } from "./demo-verify";
+import type { DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
 import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
 import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, stripLegacyControls, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
 import { RouteWatcher } from "./route-watcher";
-import { checkUrl, isAllowedUrl } from "./url-guard";
+import { checkUrl } from "./url-guard";
+import { DARYAGOLD_ADAPTER } from "../../sites/daryagold-adapter";
+import type { SiteAdapter } from "../../sites/site-adapter";
 import { MessageExecRepo, type ExecRepo } from "../../storage/exec-repo";
 import { DocStore } from "../../core/execution/doc-store";
 import { RiskBook, type RiskView } from "../../core/risk/book";
@@ -62,6 +64,8 @@ export interface AppDeps {
    * test), so production signals come only from the real-data analysis.
    */
   readonly testSignalSource?: () => EntrySignal | null;
+  /** 1.2: the site adapter (this controller is the DaryaGold demo-mazaneh adapter's; default). */
+  readonly adapter?: SiteAdapter;
 }
 
 interface PersistedBot {
@@ -195,7 +199,11 @@ export class ContentApp {
     return roundTripCostLines("THEORETICAL", DEFAULT_COST_CONFIG, sp);
   }
 
+  /** 1.2: DaryaGold demo-mazaneh adapter (the only built-in adapter with GATED_DEMO capability). */
+  readonly adapter: SiteAdapter;
+
   constructor(private readonly deps: AppDeps) {
+    this.adapter = deps.adapter ?? DARYAGOLD_ADAPTER;
     this.sched = deps.sched ?? realScheduler;
     this.heartbeatMs = deps.heartbeatMs ?? 5000;
     this.priceSilenceLimitMs = deps.priceSilenceLimitMs ?? 120_000;
@@ -272,7 +280,7 @@ export class ContentApp {
   }
 
   private async onRoute(href: string): Promise<void> {
-    if (isAllowedUrl(href)) {
+    if (this.adapter.matchesUrl(href)) {
       if (!this.active) this.activate();
     } else if (this.active) {
       await this.deactivate();
@@ -324,7 +332,7 @@ export class ContentApp {
     // Slow heartbeat read in addition to mutations, so a frozen page is detected as silence.
     if (this.state !== "STOPPED" && this.state !== "HALTED") this.watcher.readNow();
     else this.lastRead = readField(this.deps.doc, this.calibration.mazanehPrice);
-    this.demo = verifyDemo(this.deps.doc, href, this.calibration.demoIndicator);
+    this.demo = this.adapter.verifyDemo(this.deps.doc, href, this.calibration.demoIndicator);
     this.account = readAccount(this.deps.doc, this.calibration);
     this.revalidateControls();
     await this.pullOunce();
@@ -348,7 +356,7 @@ export class ContentApp {
     const ounceFreshness = classifyFreshness(this.ounce?.quote ?? null, now);
     const acc = this.account;
     this.haltReasons = evaluateHalt({
-      urlOk: isAllowedUrl(href),
+      urlOk: this.adapter.matchesUrl(href),
       demoVerified: this.demo.verified,
       priceStatus: this.lastRead?.status ?? "NOT_CALIBRATED",
       accountStatuses: [acc.portfolioValue.status, acc.blockedAmount.status, acc.margin.status],
@@ -577,7 +585,7 @@ export class ContentApp {
   async freshEntryGate(req: EntryRequest) {
     const since = this.sched.now();
     this.watcher.readNow();
-    this.demo = verifyDemo(this.deps.doc, this.deps.win.location.href, this.calibration.demoIndicator);
+    this.demo = this.adapter.verifyDemo(this.deps.doc, this.deps.win.location.href, this.calibration.demoIndicator);
     this.account = readAccount(this.deps.doc, this.calibration);
     this.revalidateControls();
     this.spread = readField(this.deps.doc, this.calibration.spread);
@@ -676,7 +684,7 @@ export class ContentApp {
     const h = findDemoHeading(this.deps.doc);
     if (h) {
       const sel = selectorFor(h);
-      if (verifyDemo(this.deps.doc, this.deps.win.location.href, sel).verified) {
+      if (this.adapter.verifyDemo(this.deps.doc, this.deps.win.location.href, sel).verified) {
         cal.demoIndicator = sel;
         done.push("demoIndicator");
       } else failed.push("demoIndicator");
@@ -751,7 +759,7 @@ export class ContentApp {
     const rf = field as ReadField;
     const selector = selectorFor(target);
     if (rf === "demoIndicator") {
-      const v = verifyDemo(this.deps.doc, this.deps.win.location.href, selector);
+      const v = this.adapter.verifyDemo(this.deps.doc, this.deps.win.location.href, selector);
       if (!v.verified) {
         this.log("warn", "CALIBRATE_REJECT", `عنصر انتخاب‌شده نشانهٔ دمو معتبر نیست (${v.reason}).`);
         this.renderNow();
