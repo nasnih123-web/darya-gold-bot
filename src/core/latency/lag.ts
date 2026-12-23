@@ -45,7 +45,8 @@ export interface LagConfig {
 export const DEFAULT_LAG_CONFIG: LagConfig = {
   maxLagMs: 180_000,
   gridStepsMs: [1_000, 5_000, 15_000, 30_000],
-  horizonsMs: [0, 5_000, 10_000, 15_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000, 180_000],
+  // 5 s horizon grid: a coarse grid biases the interpolated half-reaction time.
+  horizonsMs: Array.from({ length: 37 }, (_, i) => i * 5_000),
   minEvents: 30,
   bootstrapIterations: 200,
   rollingWindowMs: 2 * 3600_000,
@@ -108,7 +109,14 @@ export interface ResolutionLimit {
 }
 
 export interface LagEstimate {
+  /**
+   * Half-reaction time measured from the XAU PUBLICATION time (the actionable quantity: what a
+   * trader could know). Because a ~C-second feed reports moves that accumulated over the previous
+   * interval, this is ≈ (true lag vs the underlying move) − C/2.
+   */
   readonly lagMs: number | null;
+  /** lagMs + C/2: rough lag vs the (unobserved) underlying move; uncertain by ≈ C/√12. */
+  readonly impliedLagVsMoveMs: number | null;
   readonly intervalMs: readonly [number, number] | null;
   readonly validEvents: number;
   readonly daryaChanges: number;
@@ -502,6 +510,7 @@ export function estimateLag(xau: readonly SeriesPoint[], darya: readonly SeriesP
   }
   return {
     lagMs: lag,
+    impliedLagVsMoveMs: lag === null || resolution.publicationCadenceMedianMs === null ? null : lag + resolution.publicationCadenceMedianMs / 2,
     intervalMs: interval,
     validEvents: events.length,
     daryaChanges,
