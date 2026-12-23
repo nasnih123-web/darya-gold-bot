@@ -20,7 +20,7 @@
 import type { MazanehSample, OunceQuote } from "../core/market-data/types";
 
 export const DB_NAME = "darya-gold-bot";
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 /** Trade records are never age-pruned; only the oldest beyond this count are (≈ 2 KB each ⇒ ≤ ~40 MB). */
 export const DEFAULT_MAX_TRADES = 20_000;
 export const DEFAULT_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
@@ -40,7 +40,17 @@ export const mazanehKey = (s: MazanehSample): string => `${s.tsUtcMs}|${s.price}
 /** A quote is a duplicate when publication time and price repeat (receive time does not matter). */
 export const ounceKey = (q: OunceQuote): string => (q.updatedAtUtcMs === null ? `null|${q.receivedAtUtcMs}|${q.price}` : `${q.updatedAtUtcMs}|${q.price}`);
 
-export type StoreName = "mazaneh" | "ounce" | "events" | "trades";
+export type StoreName = "mazaneh" | "ounce" | "events" | "trades" | "siteSamples" | "paper";
+
+/** 1.2: one observed price of a generic (owner-calibrated) site. */
+export interface SiteSample {
+  readonly siteId: string;
+  readonly tsUtcMs: number;
+  readonly price: number;
+  readonly selector: string;
+  readonly seq: number;
+}
+export const siteSampleKey = (s: SiteSample): string => `${s.siteId}|${s.tsUtcMs}|${s.price}`;
 
 export type CasResult = { readonly ok: true; readonly rev: number } | { readonly ok: false; readonly storedRev: number | null; readonly reason: "REVISION_CONFLICT" | "BAD_REVISION" };
 
@@ -86,6 +96,17 @@ export class HistoryDb {
       // v3: execution document + trade records.
       if (!db.objectStoreNames.contains("exec")) db.createObjectStore("exec", { keyPath: "k" });
       if (!db.objectStoreNames.contains("trades")) db.createObjectStore("trades", { keyPath: "id" }).createIndex("ts", "createdAtUtcMs");
+      // v4 (1.2): generic-site price samples and paper (dry-run) trades.
+      if (!db.objectStoreNames.contains("siteSamples")) {
+        const ss = db.createObjectStore("siteSamples", { autoIncrement: true });
+        ss.createIndex("ts", "tsUtcMs");
+        ss.createIndex("site_ts", ["siteId", "tsUtcMs"]);
+        ss.createIndex("dk", "dk", { unique: true });
+      }
+      if (!db.objectStoreNames.contains("paper")) {
+        const pp = db.createObjectStore("paper", { keyPath: "id" });
+        pp.createIndex("ts", "openedAtUtcMs");
+      }
       const tx = open.transaction;
       if (tx) {
         for (const name of ["mazaneh", "ounce"] as const) {
@@ -142,6 +163,32 @@ export class HistoryDb {
   addOunce(q: OunceQuote): Promise<boolean> {
     return this.add("ounce", { ...q, dk: ounceKey(q) });
   }
+  addSiteSample(s: SiteSample): Promise<boolean> {
+    return this.add("siteSamples", { ...s, dk: siteSampleKey(s) });
+  }
+  /** Newest `limit` samples of one site with tsUtcMs in [fromT, toT], oldest first. */
+  async siteRangeLatest(siteId: string, fromT: number, toT: number, limit: number): Promise<SiteSample[]> {
+    const tx = this.db.transaction("siteSamples", "readonly");
+    const cur = tx.objectStore("siteSamples").index("site_ts").openCursor(IDBKeyRange.bound([siteId, fromT], [siteId, toT]), "prev");
+    const out: SiteSample[] = [];
+    await new Promise<void>((resolve, reject) => {
+      cur.onsuccess = () => {
+        const c = cur.result;
+        if (!c || out.length >= limit) return resolve();
+        out.push(c.value as SiteSample);
+        c.continue();
+      };
+      cur.onerror = () => reject(cur.error ?? new Error("cursor failed"));
+    });
+    return out.reverse();
+  }
+  /** Inserts or replaces one paper trade (keyPath id). */
+  async paperPut(rec: { readonly id: string; readonly openedAtUtcMs: number }): Promise<void> {
+    const tx = this.db.transaction("paper", "readwrite");
+    tx.objectStore("paper").put(rec);
+    await txDone(tx);
+  }
+
   async addEvent(e: EventRecord): Promise<void> {
     await this.add("events", e);
   }
@@ -200,7 +247,7 @@ export class HistoryDb {
   async prune(): Promise<number> {
     const cutoff = this.now() - this.maxAgeMs;
     let deleted = 0;
-    for (const store of ["mazaneh", "ounce", "events"] as const) {
+    for (const store of ["mazaneh", "ounce", "events", "siteSamples"] as const) {
       const tx = this.db.transaction(store, "readwrite");
       const cur = tx.objectStore(store).index("ts").openCursor(IDBKeyRange.upperBound(cutoff, true));
       await new Promise<void>((resolve, reject) => {
