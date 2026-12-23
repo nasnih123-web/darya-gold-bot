@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feature/**"]
+    branches: ["main", "feature/**", "fix/**"]
   pull_request:
 
 permissions:
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: darya-gold-bot-1.0.0-rc
+          name: darya-gold-bot-${{ github.sha }}
           path: |
             artifacts/release/
             artifacts/junit.xml

@@ -200,7 +200,7 @@ export class ContentApp {
       pageTpSlLevels: (req) => this.pageTpSlLevels(req),
       log: (l, c, t) => this.log(l, c, t),
     });
-    this.engine = new TradeEngine({ store: this.store, risk: this.risk, actuator: this.actuator, now: () => this.sched.now(), log: (l, c, t) => this.log(l, c, t), priceSilenceLimitMs: this.priceSilenceLimitMs, strategyVersion: "latency-1.0.0-rc" });
+    this.engine = new TradeEngine({ store: this.store, risk: this.risk, actuator: this.actuator, now: () => this.sched.now(), log: (l, c, t) => this.log(l, c, t), priceSilenceLimitMs: this.priceSilenceLimitMs, strategyVersion: "latency-1.1.0-dev" });
     this.panel = new Panel(deps.doc, {
       onStart: () => void this.start(),
       onStop: () => void this.stop(),

@@ -500,7 +500,7 @@ export class Panel {
     });
 
     const head = el(d, "div", "head");
-    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.0.0-rc"));
+    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.1.0-dev"));
     b.append(head);
 
     const state = el(d, "div", v.halted ? "state bad" : "state ok");
