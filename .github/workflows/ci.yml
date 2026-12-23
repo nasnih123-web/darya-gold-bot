@@ -60,7 +60,7 @@ jobs:
           PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS: "1"
           E2E_PACKAGES: artifacts/unpacked/chrome,artifacts/unpacked/edge
         run: npx playwright test
-      - name: Optional — try real Microsoft Edge (Linux) loading the Edge ZIP (result reported, never required)
+      - name: Optional — the same E2E suite in real Microsoft Edge (Linux, headless) incl. loading the Edge ZIP (reported, never required)
         id: edge
         continue-on-error: true
         env:
@@ -70,7 +70,7 @@ jobs:
           E2E_REPORT: e2e-msedge
         run: |
           npx playwright install --with-deps msedge
-          npx playwright test -g "packaged extension loads"
+          npx playwright test
       - name: Record optional Edge outcome
         if: always()
         run: echo "msedge_outcome=${{ steps.edge.outcome }}" | tee artifacts/release/EDGE_REAL_BROWSER_OUTCOME.txt

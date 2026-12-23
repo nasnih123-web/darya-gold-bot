@@ -10,6 +10,8 @@ import { expect, test } from "@playwright/test";
 import { fx, launch, panelCheck, panelClick, panelOpen, panelText, panelType, setSignal, until, type Harness } from "./harness";
 
 const E2E = "dist-e2e";
+const BROWSER = process.env["E2E_CHANNEL"] === "msedge" ? "real Microsoft Edge" : "real Chromium";
+const L = `FIXTURE/${BROWSER}`;
 const STATE = (t: string) => /ماشین حالت: .*?\(([A-Z_]+)\)/.exec(t)?.[1] ?? "?";
 const state = async (h: Harness) => STATE(await panelText(h));
 const waitState = (h: Harness, s: string, ms = 40_000) => until(async () => (await state(h)) === s, ms);
@@ -62,7 +64,7 @@ async function arm(h: Harness) {
 
 test.describe.configure({ mode: "serial" });
 
-test("FIXTURE/real Chromium: gate blocks without an explicit arm (dry run evaluates, never clicks); arming is refused without the owner declaration and without a calibrated close button", async () => {
+test(`${L}: gate blocks without an explicit arm (dry run evaluates, never clicks); arming is refused without the owner declaration and without a calibrated close button`, async () => {
   const h = await launch(E2E);
   try {
     await setup(h, { permission: false });
@@ -93,7 +95,7 @@ test("FIXTURE/real Chromium: gate blocks without an explicit arm (dry run evalua
   }
 });
 
-test("FIXTURE/real Chromium: armed + all 10 conditions ⇒ ONE buy click, OPEN only after the blocked amount increases; close ONLY via the calibrated row button; back to DRY_RUN; denylist never clicked", async () => {
+test(`${L}: armed + all 10 conditions ⇒ ONE buy click, OPEN only after the blocked amount increases; close ONLY via the calibrated row button; back to DRY_RUN; denylist never clicked`, async () => {
   const h = await launch(E2E);
   try {
     await setup(h, { permission: true });
@@ -129,7 +131,7 @@ test("FIXTURE/real Chromium: armed + all 10 conditions ⇒ ONE buy click, OPEN o
   }
 });
 
-test("FIXTURE/real Chromium: an order with no page effect is NOT treated as open (blocked unchanged ⇒ phantom dropped, HALTED with lock); no automatic resend", async () => {
+test(`${L}: an order with no page effect is NOT treated as open (blocked unchanged ⇒ phantom dropped, HALTED with lock); no automatic resend`, async () => {
   const h = await launch(E2E);
   try {
     // calibrate on the normal fixture first (the noeffect page cannot open a trade), then switch the page mode
@@ -158,7 +160,7 @@ test("FIXTURE/real Chromium: an order with no page effect is NOT treated as open
   }
 });
 
-test("FIXTURE/real Chromium: emergency stop with an open position locks new entries, keeps monitoring, still allows the controlled close, ends HALTED", async () => {
+test(`${L}: emergency stop with an open position locks new entries, keeps monitoring, still allows the controlled close, ends HALTED`, async () => {
   const h = await launch(E2E);
   try {
     await setup(h, { permission: true });
@@ -193,7 +195,7 @@ test("FIXTURE/real Chromium: emergency stop with an open position locks new entr
   }
 });
 
-test("FIXTURE/real Chromium: a stored buy-button selector tampered to point at the portfolio «بستن» is never clicked", async () => {
+test(`${L}: a stored buy-button selector tampered to point at the portfolio «بستن» is never clicked`, async () => {
   const h = await launch(E2E);
   try {
     await setup(h, { permission: true });
@@ -228,7 +230,7 @@ test("FIXTURE/real Chromium: a stored buy-button selector tampered to point at t
   }
 });
 
-test("FIXTURE/real Chromium: PRODUCTION build loads, mounts the panel only on the exact demo path, and has no signal path (page attribute ignored, zero clicks)", async () => {
+test(`${L}: PRODUCTION build loads, mounts the panel only on the exact demo path, and has no signal path (page attribute ignored, zero clicks)`, async () => {
   const h = await launch("dist");
   try {
     await until(async () => (await panelText(h)).includes("ربات تأخیر مظنه"), 15_000);
@@ -245,7 +247,7 @@ test("FIXTURE/real Chromium: PRODUCTION build loads, mounts the panel only on th
 
 // Packaged ZIPs (unzipped by CI into the listed folders): each must load in real Chromium and mount the panel on the fixture.
 for (const dir of (process.env["E2E_PACKAGES"] ?? "").split(",").filter(Boolean)) {
-  test(`FIXTURE/real Chromium: packaged extension loads — ${dir}`, async () => {
+  test(`${L}: packaged extension loads — ${dir}`, async () => {
     const h = await launch(dir);
     try {
       expect(await until(async () => (await panelText(h)).includes("ربات تأخیر مظنه"), 15_000)).toBe(true);
