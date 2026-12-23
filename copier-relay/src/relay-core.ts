@@ -53,6 +53,8 @@ interface Conn {
   role: CopierRole | null;
   authed: boolean;
   timer: unknown;
+  /** Frames of one connection are handled strictly in order (MAC checks are async). */
+  chain: Promise<void>;
 }
 
 export class RelayHub {
@@ -68,7 +70,7 @@ export class RelayHub {
       sock.close(4003, "origin");
       return { onMessage: async () => undefined, onClose: () => undefined };
     }
-    const c: Conn = { sock, nonce: newNonce(), role: null, authed: false, timer: null };
+    const c: Conn = { sock, nonce: newNonce(), role: null, authed: false, timer: null, chain: Promise.resolve() };
     c.timer = this.d.setTimer(() => {
       if (!c.authed) {
         this.d.log({ ev: "AUTH_TIMEOUT" });
@@ -76,7 +78,13 @@ export class RelayHub {
       }
     }, this.d.authTimeoutMs ?? 5_000);
     this.send(c, { t: "challenge", proto: COPIER_PROTOCOL, nonce: c.nonce });
-    return { onMessage: (text) => this.onMessage(c, text), onClose: () => this.onClose(c) };
+    return {
+      onMessage: (text) => {
+        c.chain = c.chain.then(() => this.onMessage(c, text)).catch(() => undefined);
+        return c.chain;
+      },
+      onClose: () => this.onClose(c),
+    };
   }
 
   connected(role: CopierRole): boolean {

@@ -47,6 +47,7 @@ export class CopierLink {
   private reconnect: unknown = null;
   private pinger: unknown = null;
   private readonly tabs = new Map<number, { role: string; seen: number }>();
+  private frames: Promise<void> = Promise.resolve();
   status: LinkStatus = OFF_LINK;
 
   constructor(private readonly d: CopierLinkDeps) {}
@@ -126,7 +127,10 @@ export class CopierLink {
       return;
     }
     this.sock = s;
-    s.onmessage = (ev) => void this.onFrame(ev.data);
+    // Frames are handled strictly in arrival order (auth proofs are async; a «peer» frame must not overtake «ok»).
+    s.onmessage = (ev) => {
+      this.frames = this.frames.then(() => this.onFrame(ev.data)).catch(() => undefined);
+    };
     s.onclose = () => {
       if (this.sock !== s) return;
       this.sock = null;
@@ -257,7 +261,16 @@ export class CopierLink {
     }
   }
 
-  private async send(body: CopierBody, detectedMs: number, eventId: string): Promise<boolean> {
+  private outbox: Promise<unknown> = Promise.resolve();
+
+  /** Sends are serialized: seq order on the wire = call order (the receiver rejects a lower seq as a replay). */
+  private send(body: CopierBody, detectedMs: number, eventId: string): Promise<boolean> {
+    const p = this.outbox.then(() => this.sendNow(body, detectedMs, eventId));
+    this.outbox = p.catch(() => undefined);
+    return p;
+  }
+
+  private async sendNow(body: CopierBody, detectedMs: number, eventId: string): Promise<boolean> {
     const role = this.role();
     if (!role || !this.pairing || !this.session || !this.authed) return false;
     const seq = Math.max(this.lastSeqOut + 1, Math.floor(this.d.now() * 1000));
@@ -290,9 +303,8 @@ export class CopierLink {
       if (role !== "FOLLOWER") return { ok: false, error: "not follower" };
       if (msg.body.kind === "HALT") {
         await this.put({ halt: this.status.halt ?? { code: msg.body.code, reasonFa: msg.body.reasonFa, atMs: this.d.now(), origin: "FOLLOWER" }, lastErrorFa: msg.body.reasonFa });
-      } else if (msg.body.kind === "ACK" && (msg.body.actionKind === "OPEN" || msg.body.actionKind === "CLOSE")) {
-        await this.d.appendLatency({ leaderEventId: msg.body.leaderEventId, kind: msg.body.actionKind, result: msg.body.result, timing: msg.body.timing, label: msg.body.label }).catch(() => undefined);
       }
+      // (the follower page stores its own latency records; the link records them only on the leader side)
       const sent = await this.send(msg.body, this.d.now(), msg.eventId);
       return { ok: sent };
     }

@@ -48,6 +48,8 @@ export interface CopierDeps {
   readonly clearTimer?: (h: unknown) => void;
   readonly confirmTimeoutMs?: number;
   readonly pollMs?: number;
+  /** Max age (leader detect → follower action start) of an OPEN/CLOSE; default 5 s. */
+  readonly maxActionAgeMs?: number;
 }
 
 type Queued = { env: Envelope; relayInMs: number | null; relayOutMs: number | null; recvMs: number };
@@ -65,6 +67,7 @@ export class CopierController {
   private draining = false;
   private lastCommandAt = 0;
   private leaderSeq = 0;
+  private leaderOut: Promise<void> = Promise.resolve();
 
   constructor(private readonly d: CopierDeps) {}
 
@@ -139,7 +142,7 @@ export class CopierController {
   observeLeader(): LeaderEvent[] {
     if (!this.tracker || this.config.role !== "LEADER") return [];
     const evs = this.tracker.update(this.snapshot());
-    for (const e of evs) void this.emitLeader(e);
+    for (const e of evs) this.leaderOut = this.leaderOut.then(() => this.emitLeader(e)).catch(() => undefined);
     return evs;
   }
 
@@ -268,6 +271,13 @@ export class CopierController {
     if (dec.action === "HALT") {
       await this.halt(dec.code, dec.reasonFa);
       return void (await this.ack(q, "HALTED", dec.reasonFa, kindOf));
+    }
+    // An action that waited in the queue behind a slow one is re-checked for age right before it runs.
+    const age = this.d.now() - q.env.detectedMs;
+    if ((dec.action === "OPEN" || dec.action === "CLOSE") && age > (this.d.maxActionAgeMs ?? 5_000)) {
+      const why = `رویداد ${body.kind} هنگام اجرا ${Math.round(age)} میلی‌ثانیه قدیمی بود — کپی دیرهنگام انجام نمی‌شود`;
+      await this.halt("STALE_IN_QUEUE", why);
+      return void (await this.ack(q, "HALTED", why, kindOf));
     }
     if (dec.action === "OPEN") return this.doOpen(q, dec.leaderTradeId, dec.facts);
     return this.doClose(q, dec.copy.leaderTradeId);
