@@ -10,6 +10,8 @@ export const PANEL_CSS = `
 .state{border-radius:8px;padding:4px 8px;margin:4px 0}
 .state.ok{background:#12332f;border:1px solid #2bb3a3}
 .state.bad{background:#3a1418;border:1px solid #d64550}
+.state.warn{background:#3a3014;border:1px solid #c9a227}
+.actions{flex-wrap:wrap}
 .reasons{margin:4px 0;padding-inline-start:18px;color:#ffb3b8;font-size:12px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
 .card{background:#171d2b;border-radius:10px;padding:6px 8px;border:1px solid #232c40}

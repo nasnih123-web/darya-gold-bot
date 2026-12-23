@@ -11,6 +11,35 @@ import { PANEL_CSS } from "./panel-css";
 import type { ChartData } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
 import { CONTROL_FIELD_FA, CONTROL_FIELDS, type ControlField } from "../content/controls";
+import { PROFILE_FA, PROFILE_IDS, type ProfileId } from "../../core/risk/profiles";
+
+/** Account / risk section (spec §10, §11, §15-ج). null numbers render as «نامشخص». */
+export interface RiskPanelView {
+  readonly profileId: ProfileId;
+  readonly usableCapital: number | null;
+  readonly allowedVolume: number | null;
+  readonly volumeMode: "AUTO" | "MANUAL";
+  readonly bindingFa: string | null;
+  readonly limits: readonly { readonly name: string; readonly value: number | null }[];
+  readonly sizingFa: readonly string[];
+  readonly tpslStatus: "OK" | "THIN" | "BLOCKED" | "OVERRIDDEN";
+  readonly tpslFa: readonly string[];
+  readonly overrideActive: boolean;
+  readonly tp: number | null;
+  readonly sl: number | null;
+  readonly cost: number | null;
+  readonly costPerVolume: number;
+  readonly dailyPnl: number;
+  readonly demoExecutions: number;
+  readonly dailyTradeCap: number;
+  readonly dryRunEntries: number;
+  readonly remainingDailyLoss: number;
+  readonly dailyBlocksFa: readonly string[];
+  readonly tradingDay: string | null;
+  readonly timeZone: string;
+  readonly marginConfirmed: boolean;
+  readonly pageLineValue: number | null;
+}
 
 export interface PanelView {
   readonly botStateFa: string;
@@ -33,6 +62,7 @@ export interface PanelView {
   readonly spread: number | null;
   readonly chart: ChartData | null;
   readonly analysis: LiveAnalysis | null;
+  readonly risk: RiskPanelView | null;
   readonly pickingFor: ReadField | ControlField | null;
   readonly samplesRecorded: number;
   readonly events: readonly { readonly time: string; readonly level: "info" | "warn" | "error"; readonly text: string }[];
@@ -44,6 +74,10 @@ export interface PanelActions {
   onEmergency(): void;
   onPick(field: ReadField | ControlField): void;
   onSuggest(): void;
+  onProfile(id: ProfileId): void;
+  onDailyReset(): void;
+  onAckTpSl(): void;
+  onClearTpSl(): void;
 }
 
 const fa = (n: number | null, digits = 0): string =>
@@ -233,17 +267,83 @@ export class Panel {
 
     const acc = el(d, "div", "grid");
     const accLabels: Record<keyof PanelView["account"], string> = {
-      totalBalance: "موجودی کل",
-      portfolioValue: "ارزش پرتفو",
+      totalBalance: "موجودی کل (مبنای ریسک نیست)",
+      portfolioValue: "ارزش پرتفو (مبنای همهٔ محاسبات)",
       blockedAmount: "مبلغ مسدود",
-      margin: "وجه تضمین",
+      margin: "وجه تضمین (هر واحد حجم — تأییدنشده)",
     };
     for (const k of Object.keys(accLabels) as (keyof PanelView["account"])[]) {
       const c = el(d, "div", "card small");
       c.append(el(d, "small", "", accLabels[k]), el(d, "div", "mid", fa(v.account[k])));
       acc.append(c);
     }
-    b.append(el(d, "h4", "", "وضعیت حساب (فقط خواندن)"), acc);
+    const R = v.risk;
+    if (R) {
+      const rc = (label: string, value: string, cls = "") => {
+        const c = el(d, "div", `card small ${cls}`);
+        c.append(el(d, "small", "", label), el(d, "div", "mid", value));
+        acc.append(c);
+      };
+      rc("سرمایهٔ قابل‌استفاده (پرتفو − مسدود)", fa(R.usableCapital));
+      rc(`حجم مجاز (${R.volumeMode === "AUTO" ? "خودکار" : "دستی"})`, R.allowedVolume === null ? "مجاز نیست" : fa(R.allowedVolume, 1), R.allowedVolume === null ? "warn" : "");
+      rc("سود/زیان واقعی امروز (تغییر پرتفو)", fa(R.dailyPnl), R.dailyPnl < 0 ? "warn" : "");
+      rc("معاملات واقعی دمو امروز", `${fa(R.demoExecutions)} از ${fa(R.dailyTradeCap)}`);
+      rc("اجرای خشک امروز (جدا)", fa(R.dryRunEntries), "off");
+      rc("زیان مجاز باقی‌ماندهٔ امروز", fa(R.remainingDailyLoss));
+    }
+    b.append(el(d, "h4", "", "وضعیت حساب و ریسک"), acc);
+    if (R) {
+      const prof = el(d, "div", "actions");
+      prof.append(el(d, "small", "", "پروفایل:"));
+      for (const id of PROFILE_IDS) {
+        const x = el(d, "button", id === R.profileId ? "set" : "", PROFILE_FA[id]);
+        x.type = "button";
+        x.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.actions.onProfile(id);
+        });
+        prof.append(x);
+      }
+      b.append(prof);
+      b.append(
+        el(
+          d,
+          "div",
+          "src",
+          `محدودیت‌ها: ${R.limits.map((l) => `${l.name} ${fa(l.value, 1)}`).join(" · ")}${R.bindingFa ? ` — محدودکننده: ${R.bindingFa}` : ""} · روز معاملاتی ${R.tradingDay ?? "نامشخص"} (${R.timeZone}) · مقدار هر خط در صفحه ${fa(R.pageLineValue)} (مدل: ${fa(23_000)})`,
+        ),
+      );
+      const tp = el(d, "div", R.tpslStatus === "BLOCKED" ? "state bad" : R.tpslStatus === "OK" ? "state ok" : "state warn");
+      tp.append(
+        el(
+          d,
+          "span",
+          "",
+          `حد سود ${fa(R.tp)} / حد ضرر ${fa(R.sl)} / هزینهٔ رفت‌وبرگشت ${fa(R.cost)} تومان (حجم ۱: هزینه ${fa(R.costPerVolume)}) — ${R.tpslStatus === "OK" ? "سازگار با هزینه" : R.tpslStatus === "THIN" ? "هشدار: حاشیهٔ ناکافی" : R.tpslStatus === "OVERRIDDEN" ? "ناسازگار، با تأیید آگاهانهٔ کاربر" : "ناسازگار با هزینه — ورود ممنوع"}`,
+        ),
+      );
+      b.append(tp);
+      const notes = [...R.tpslFa, ...R.sizingFa.map((x) => `حجم: ${x}`), ...R.dailyBlocksFa.map((x) => `روزانه: ${x}`), ...(R.marginConfirmed ? [] : ["معنای «وجه تضمین» صفحه (هر واحد حجم) هنوز تأیید نشده است؛ هیچ اجرایی مجاز نیست."])];
+      if (notes.length) {
+        const ul = el(d, "ul", "reasons");
+        for (const n of notes) ul.append(el(d, "li", "", n));
+        b.append(ul);
+      }
+      const ra = el(d, "div", "actions");
+      const rb = (text: string, cls: string, fn: () => void) => {
+        const x = el(d, "button", cls, text);
+        x.type = "button";
+        x.addEventListener("click", (e) => {
+          e.stopPropagation();
+          fn();
+        });
+        ra.append(x);
+      };
+      if (R.tpslStatus === "BLOCKED") rb("تأیید آگاهانه و مستقل حد سود/ضرر ناسازگار", "danger", () => this.actions.onAckTpSl());
+      if (R.overrideActive) rb("لغو تأیید حد سود/ضرر", "", () => this.actions.onClearTpSl());
+      rb("بازنشانی شمارندهٔ روزانه (تاریخچه حفظ می‌شود)", "", () => this.actions.onDailyReset());
+      b.append(ra);
+    }
 
     const actions = el(d, "div", "actions");
     const btn = (text: string, cls: string, fn: () => void) => {

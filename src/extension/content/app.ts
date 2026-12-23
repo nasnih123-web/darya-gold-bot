@@ -28,6 +28,13 @@ import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } 
 import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
 import { RouteWatcher } from "./route-watcher";
 import { isAllowedUrl } from "./url-guard";
+import { MessageExecRepo, type ExecRepo } from "../../storage/exec-repo";
+import { DocStore } from "../../core/execution/doc-store";
+import { RiskBook, type RiskView } from "../../core/risk/book";
+import { DEFAULT_COST_CONFIG, roundTripCostLines } from "../../core/accounting/costs";
+import { SIZING_FA, TPSL_FA, type LimitName } from "../../core/risk/sizing";
+import { DAILY_FA } from "../../core/risk/daily";
+import type { RiskPanelView } from "../panel/panel";
 
 export interface AppDeps {
   readonly doc: Document;
@@ -37,6 +44,8 @@ export interface AppDeps {
   readonly sched?: Scheduler;
   readonly heartbeatMs?: number;
   readonly priceSilenceLimitMs?: number;
+  /** Execution document storage; defaults to the service worker's IndexedDB via messages. */
+  readonly execRepo?: ExecRepo;
 }
 
 interface PersistedBot {
@@ -84,8 +93,9 @@ export class ContentApp {
   readonly panel: Panel;
   readonly route: RouteWatcher;
   readonly watcher: PriceWatcher;
-  state: BotState = "STOPPED";
-  emergencyStop = false;
+  readonly store: DocStore;
+  readonly risk: RiskBook;
+  riskView: RiskView | null = null;
   calibration: Calibration = {};
   active = false;
   pickingFor: ReadField | ControlField | null = null;
@@ -124,16 +134,36 @@ export class ContentApp {
     }
   };
 
+  get state(): BotState {
+    return this.store.doc.machine.state;
+  }
+  get emergencyStop(): boolean {
+    return this.store.doc.machine.emergencyStop;
+  }
+
+  /** Round-trip cost (lines) used for the risk view: the analysis value when available, else the configured/displayed-spread model. */
+  costLines(): number {
+    if (this.analysis) return this.analysis.decision.costLines;
+    const sp = this.spread && this.spread.status === "OK" ? this.spread.value : null;
+    return roundTripCostLines("THEORETICAL", DEFAULT_COST_CONFIG, sp);
+  }
+
   constructor(private readonly deps: AppDeps) {
     this.sched = deps.sched ?? realScheduler;
     this.heartbeatMs = deps.heartbeatMs ?? 5000;
     this.priceSilenceLimitMs = deps.priceSilenceLimitMs ?? 120_000;
+    this.store = new DocStore(deps.execRepo ?? new MessageExecRepo(deps.send), () => this.sched.now());
+    this.risk = new RiskBook(this.store, () => this.sched.now(), (l, c, t) => this.log(l, c, t));
     this.panel = new Panel(deps.doc, {
       onStart: () => void this.start(),
       onStop: () => void this.stop(),
       onEmergency: () => void this.emergency(),
       onPick: (f) => this.beginPick(f),
       onSuggest: () => void this.applyHints(),
+      onProfile: (id) => void this.risk.setProfile(id).then(() => this.renderNow()),
+      onDailyReset: () => void this.risk.dailyReset().then(() => this.renderNow()),
+      onAckTpSl: () => void this.risk.acknowledgeTpSlOverride(this.costLines()).then(() => this.renderNow()),
+      onClearTpSl: () => void this.risk.clearTpSlOverride().then(() => this.renderNow()),
     });
     this.route = new RouteWatcher(deps.win, (href) => void this.onRoute(href));
     this.watcher = new PriceWatcher(deps.doc, () => this.calibration.mazanehPrice, {
@@ -150,10 +180,11 @@ export class ContentApp {
       if (cal) this.calibration = cal;
       const ctl = await this.deps.kv.read(KEYS.controls, isControlCalibration);
       if (ctl) this.controls = ctl;
-      const bot = await this.deps.kv.read(KEYS.botState, isPersistedBot);
-      const restored = restoreState(bot?.state);
-      this.state = restored.state;
-      this.emergencyStop = bot?.emergencyStop ?? false;
+      const legacy = await this.deps.kv.read(KEYS.botState, isPersistedBot);
+      const loaded = await this.store.load(legacy);
+      if (loaded.fromLegacy) this.log("info", "MIGRATE", "وضعیت ربات از نسخهٔ قبلی به پایگاه دادهٔ IndexedDB منتقل شد.");
+      const restored = restoreState(loaded.doc.machine.state);
+      await this.store.update((d) => ({ ...d, machine: { ...d.machine, state: restored.state } }));
       if (restored.recovered) this.log("warn", "RESTORED", "وضعیت پس از تازه‌سازی بازیابی شد؛ پایش تا بررسی دوبارهٔ صفحه متوقف است.");
       const last = await this.deps.kv.read(KEYS.lastMazaneh, isLastMazaneh);
       if (last) this.watcher.dedupe.restore(last.price, last.seq);
@@ -231,6 +262,14 @@ export class ContentApp {
       this.lastAnalysisAt = now;
       await this.refreshAnalysis();
     }
+    await this.risk.tickClock();
+    if (this.store.storageError) this.storageOk = false;
+    const num = (r: FieldRead) => (r.status === "OK" ? r.value : null);
+    this.riskView = this.risk.view(
+      { totalBalance: num(this.account.totalBalance), portfolioValue: num(this.account.portfolioValue), blockedAmount: num(this.account.blockedAmount), margin: num(this.account.margin) },
+      this.costLines(),
+      DEFAULT_COST_CONFIG.tomanPerLinePerVolume,
+    );
     const ounceFreshness = classifyFreshness(this.ounce?.quote ?? null, now);
     const acc = this.account;
     this.haltReasons = evaluateHalt({
@@ -271,7 +310,10 @@ export class ContentApp {
 
   async start(): Promise<void> {
     if (!this.active) return;
-    this.emergencyStop = false;
+    if (!(await this.store.update((d) => ({ ...d, machine: { ...d.machine, emergencyStop: false } })))) {
+      this.log("error", "STORAGE", "ذخیرهٔ وضعیت ناموفق بود؛ پایش شروع نشد.");
+      return;
+    }
     const t = transition(this.state, "COLLECTING");
     if (!t.ok) {
       this.log("warn", "TRANSITION", t.reason);
@@ -292,7 +334,7 @@ export class ContentApp {
 
   /** In the read-only phase there is no position to close; the stop is persisted and blocks restart until the user presses Start. */
   async emergency(): Promise<void> {
-    this.emergencyStop = true;
+    if (!(await this.store.update((d) => ({ ...d, machine: { ...d.machine, emergencyStop: true } })))) this.storageOk = false;
     this.watcher.stop();
     await this.setState(this.state === "STOPPED" ? "STOPPED" : "HALTED");
     this.log("error", "EMERGENCY", "توقف اضطراری فعال شد. هیچ موقعیتی توسط این نسخه باز نمی‌شود.");
@@ -307,12 +349,7 @@ export class ContentApp {
         return;
       }
     }
-    this.state = s;
-    try {
-      await this.deps.kv.write<PersistedBot>(KEYS.botState, { state: s, emergencyStop: this.emergencyStop });
-    } catch {
-      this.storageOk = false;
-    }
+    if (!(await this.store.update((d) => ({ ...d, machine: { ...d.machine, state: s } })))) this.storageOk = false;
   }
 
   private async recordSample(s: MazanehSample): Promise<void> {
@@ -491,9 +528,43 @@ export class ContentApp {
       spread: v(this.spread ?? undefined),
       chart: this.chart,
       analysis: this.analysis,
+      risk: this.riskPanel(),
       pickingFor: this.pickingFor,
       samplesRecorded: this.samplesThisSession,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),
+    };
+  }
+
+  riskPanel(): RiskPanelView | null {
+    const r = this.riskView;
+    if (!r) return null;
+    const LIMIT_FA: Record<LimitName, string> = { RiskBasedVolume: "ریسک", PortfolioMarginLimit: "وجه تضمین پرتفو", MaxPositionLimit: "سقف حجم/مواجهه", DailyRiskLimit: "ریسک روزانه" };
+    const lineValue = readField(this.deps.doc, this.calibration.lineValue);
+    return {
+      profileId: r.profile.id,
+      usableCapital: r.sizing.usableCapitalToman,
+      allowedVolume: r.sizing.volume,
+      volumeMode: r.settings.volumeMode,
+      bindingFa: r.sizing.binding ? LIMIT_FA[r.sizing.binding] : null,
+      limits: (Object.keys(LIMIT_FA) as LimitName[]).map((k) => ({ name: LIMIT_FA[k], value: r.sizing.limits ? r.sizing.limits[k] : null })),
+      sizingFa: r.sizing.failures.map((f) => SIZING_FA[f]),
+      tpslStatus: r.tpsl.status,
+      tpslFa: r.tpsl.issues.map((i) => TPSL_FA[i]),
+      overrideActive: r.settings.tpSlOverride !== null,
+      tp: r.tpForVolume ?? r.profile.takeProfitToman,
+      sl: r.slForVolume ?? r.profile.stopLossToman,
+      cost: r.costForVolume ?? r.tpsl.costTomanPerVolume,
+      costPerVolume: r.tpsl.costTomanPerVolume,
+      dailyPnl: r.ledger.realizedActualPnlToman,
+      demoExecutions: r.ledger.demoExecutions,
+      dailyTradeCap: r.settings.dailyTradeCap,
+      dryRunEntries: r.ledger.dryRunEntries,
+      remainingDailyLoss: r.remainingDailyLossToman,
+      dailyBlocksFa: r.daily.map((x) => DAILY_FA[x]),
+      tradingDay: r.ledger.tradingDay,
+      timeZone: r.settings.tradingDayTimeZone,
+      marginConfirmed: r.settings.marginIsPerUnitConfirmed,
+      pageLineValue: lineValue.status === "OK" ? lineValue.value : null,
     };
   }
 

@@ -6,6 +6,7 @@ import { EXT_HOST_ID, EXT_OWNED_ATTR, readAccount, readField, selectorFor } from
 import { PriceWatcher } from "../extension/content/price-watcher";
 import { ContentApp } from "../extension/content/app";
 import { KEYS, MemoryBackend, TypedStore } from "../storage/kv";
+import { MemoryExecRepo, MemoryExecStore } from "../storage/exec-repo";
 import type { Request, Response } from "../extension/messages";
 import type { MazanehSample } from "../core/market-data/types";
 import type { Scheduler } from "../core/market-data/dedupe";
@@ -140,6 +141,14 @@ describe("PriceWatcher (MutationObserver + throttle + dedupe)", () => {
   });
 });
 
+// One execution store per settings backend: a new app over the same backend = a page refresh.
+const execStores = new WeakMap<MemoryBackend, MemoryExecStore>();
+function execFor(backend: MemoryBackend): MemoryExecStore {
+  let st = execStores.get(backend);
+  if (!st) execStores.set(backend, (st = new MemoryExecStore()));
+  return st;
+}
+
 function makeApp(dom: JSDOM, backend = new MemoryBackend(), sent: Request[] = []) {
   const s = new ManualScheduler();
   const send = async (req: Request): Promise<Response> => {
@@ -159,7 +168,7 @@ function makeApp(dom: JSDOM, backend = new MemoryBackend(), sent: Request[] = []
     }
     return { ok: true };
   };
-  const app = new ContentApp({ doc: dom.window.document, win: dom.window as unknown as Window, send, kv: new TypedStore(backend, s.now), sched: s, heartbeatMs: 60_000 });
+  const app = new ContentApp({ doc: dom.window.document, win: dom.window as unknown as Window, send, kv: new TypedStore(backend, s.now), sched: s, heartbeatMs: 60_000, execRepo: new MemoryExecRepo(execFor(backend)) });
   return { app, s, backend, sent };
 }
 
@@ -253,6 +262,9 @@ describe("ContentApp lifecycle", () => {
     await a1.app.start();
     expect(a1.app.state).toBe("COLLECTING");
     await a1.app.dispose(); // simulates page unload (state already persisted)
+    expect(JSON.parse(execFor(backend).doc!.json).machine.state).toBe("HALTED"); // leaving the page halts
+    // pre-0.5 installs kept the bot state in chrome.storage: it is migrated once into IndexedDB
+    execStores.delete(backend);
     await new TypedStore(backend).write(KEYS.botState, { state: "COLLECTING", emergencyStop: false });
     const a2 = makeApp(page(), backend);
     await a2.app.init();
@@ -335,6 +347,56 @@ describe("ContentApp lifecycle", () => {
     expect(app.demo.verified).toBe(true);
     expect(app.lastRead?.value).toBe(52696);
     for (const fp of Object.values(app.controls)) expect(dom.window.document.querySelector(fp!.selector)!.classList.contains("pf-close")).toBe(false);
+    await app.dispose();
+  });
+});
+
+describe("Phase 5 account/risk section (integration, FIXTURE page = §10 example)", () => {
+  it("999M total / 1M portfolio / 2.3M margin ⇒ panel shows no allowed volume; total balance is not a risk input", async () => {
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const { app } = makeApp(page(), backend);
+    await app.init();
+    await app.tick();
+    const r = app.riskPanel()!;
+    expect(r.allowedVolume).toBeNull();
+    expect(r.usableCapital).toBe(1_000_000);
+    expect(r.sizingFa).toContain("با محدودیت‌های فعلی هیچ حجمی مجاز نیست");
+    expect(r.marginConfirmed).toBe(false);
+    const text = app.panel.shadowForTests!.textContent ?? "";
+    expect(text).toContain("مجاز نیست");
+    expect(text).toContain("معنای «وجه تضمین» صفحه");
+    await app.dispose();
+  });
+
+  it("profile choice and daily reset persist across a refresh (IndexedDB document), history kept", async () => {
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const a1 = makeApp(page(), backend);
+    await a1.app.init();
+    await a1.app.tick();
+    await a1.app.risk.setProfile("CONSERVATIVE");
+    await a1.app.risk.recordDryRun();
+    await a1.app.risk.dailyReset();
+    await a1.app.dispose();
+    const a2 = makeApp(page(), backend);
+    await a2.app.init();
+    expect(a2.app.risk.settings.profileId).toBe("CONSERVATIVE");
+    expect(a2.app.risk.ledger.dryRunEntries).toBe(0);
+    expect(a2.app.risk.ledger.resets).toHaveLength(1);
+    expect(a2.app.risk.ledger.resets[0]!.previous.dryRunEntries).toBe(1);
+    await a2.app.dispose();
+  });
+
+  it("a failed execution-document write is surfaced as a storage error (blocks entries)", async () => {
+    const backend = new MemoryBackend();
+    const { app } = makeApp(page(), backend);
+    await app.init();
+    execFor(backend).failWrites = true;
+    expect(await app.risk.setProfile("AGGRESSIVE")).toMatchObject({ ok: false });
+    expect(app.risk.settings.profileId).toBe("BALANCED");
+    await app.tick();
+    expect(app.haltReasons).toContain("STORAGE_ERROR");
     await app.dispose();
   });
 });
