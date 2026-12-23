@@ -15,7 +15,11 @@ import { realScheduler, type Scheduler } from "../../core/market-data/dedupe";
 import { classifyFreshness, type OunceSnapshot } from "../../core/market-data/ounce";
 import type { FieldRead, FieldStatus, Freshness, MazanehSample } from "../../core/market-data/types";
 import { evaluateHalt, HALT_REASON_FA, type HaltReason } from "../../core/risk/halt";
-import { restoreState, transition, type BotState } from "../../core/execution/state";
+import { POSITION_STATES, type BotState } from "../../core/execution/state";
+import { TradeEngine } from "../../core/execution/engine";
+import { NoopActuator, NOOP_DETAIL_FA } from "../../core/execution/actuator";
+import { GATE_FA, HALT_CAUSE_FA, type EntrySignal, type PageSnapshot } from "../../core/execution/gate";
+import type { PositionPanelView } from "../panel/panel";
 import { KEYS, type TypedStore } from "../../storage/kv";
 import type { EventLevel, EventRecord } from "../../storage/history-db";
 import type { ChartData, Request, Response } from "../messages";
@@ -27,7 +31,7 @@ import { PriceWatcher } from "./price-watcher";
 import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
 import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
 import { RouteWatcher } from "./route-watcher";
-import { isAllowedUrl } from "./url-guard";
+import { checkUrl, isAllowedUrl } from "./url-guard";
 import { MessageExecRepo, type ExecRepo } from "../../storage/exec-repo";
 import { DocStore } from "../../core/execution/doc-store";
 import { RiskBook, type RiskView } from "../../core/risk/book";
@@ -76,7 +80,22 @@ const COLLECTION_BLOCKING: ReadonlySet<HaltReason> = new Set<HaltReason>([
 
 const PICK_GUARD_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click", "dblclick", "auxclick"] as const;
 
-const STATE_FA: Readonly<Record<string, string>> = { STOPPED: "متوقف", COLLECTING: "در حال جمع‌آوری داده", HALTED: "متوقف‌شده به‌دلیل خطا" };
+const STATE_FA: Readonly<Record<BotState, string>> = {
+  STOPPED: "متوقف",
+  COLLECTING: "در حال جمع‌آوری داده",
+  DRY_RUN: "اجرای خشک (بدون کلیک)",
+  ARMED_DEMO: "دمو فعال — اجرای دمو هنوز فعال نشده (فاز ۷)",
+  ENTRY_PENDING: "درخواست ورود در جریان",
+  OPEN_PENDING_CONFIRMATION: "در انتظار تأیید بازشدن از روی صفحه",
+  OPEN: "موقعیت باز (تأییدشده با مبلغ مسدود)",
+  CLOSE_PENDING: "درخواست بستن — هنوز بسته نشده",
+  CLOSED_PENDING_CONFIRMATION: "در انتظار تأیید بسته‌شدن (مسدود = ۰)",
+  UNKNOWN: "نامشخص",
+  HALTED: "متوقف‌شده به‌دلیل خطا یا توقف اضطراری",
+  RECOVERY_REQUIRED: "نیازمند بازیابی از روی صفحه",
+};
+/** States in which the price watcher runs (collection, dry run, armed, and every position state for monitoring). */
+const WATCH_STATES: ReadonlySet<BotState> = new Set<BotState>(["COLLECTING", "DRY_RUN", "ARMED_DEMO", ...POSITION_STATES]);
 const FRESH_FA: Readonly<Record<Freshness, string>> = { FRESH: "تازه", AGING: "رو به کهنگی", STALE: "کهنه", UNKNOWN: "نامشخص", FUTURE: "زمان آینده (خطای ساعت)" };
 const FIELD_STATUS_FA: Readonly<Record<FieldStatus, string>> = {
   OK: "معتبر",
@@ -95,6 +114,7 @@ export class ContentApp {
   readonly watcher: PriceWatcher;
   readonly store: DocStore;
   readonly risk: RiskBook;
+  readonly engine: TradeEngine;
   riskView: RiskView | null = null;
   calibration: Calibration = {};
   active = false;
@@ -154,6 +174,8 @@ export class ContentApp {
     this.priceSilenceLimitMs = deps.priceSilenceLimitMs ?? 120_000;
     this.store = new DocStore(deps.execRepo ?? new MessageExecRepo(deps.send), () => this.sched.now());
     this.risk = new RiskBook(this.store, () => this.sched.now(), (l, c, t) => this.log(l, c, t));
+    // Phase 6: the only actuator wired in production is the NoopActuator (no click executor exists).
+    this.engine = new TradeEngine({ store: this.store, risk: this.risk, actuator: new NoopActuator(), now: () => this.sched.now(), log: (l, c, t) => this.log(l, c, t), priceSilenceLimitMs: this.priceSilenceLimitMs });
     this.panel = new Panel(deps.doc, {
       onStart: () => void this.start(),
       onStop: () => void this.stop(),
@@ -164,6 +186,12 @@ export class ContentApp {
       onDailyReset: () => void this.risk.dailyReset().then(() => this.renderNow()),
       onAckTpSl: () => void this.risk.acknowledgeTpSlOverride(this.costLines()).then(() => this.renderNow()),
       onClearTpSl: () => void this.risk.clearTpSlOverride().then(() => this.renderNow()),
+      onDryRun: () => void this.dryRun(),
+      onArm: (ack) => void this.engine.arm(ack).then(() => this.renderNow()),
+      onDisarm: () => void this.engine.disarm().then(() => this.renderNow()),
+      onRecheckOpen: () => void this.recheck(),
+      onRecheck: () => void this.recheck(),
+      onCloseRetry: () => void this.closeRetry(),
       onSettings: (patch) => void this.risk.updateSettings(patch, "فرم تنظیمات").then(() => this.renderNow()),
     });
     this.route = new RouteWatcher(deps.win, (href) => void this.onRoute(href));
@@ -184,9 +212,7 @@ export class ContentApp {
       const legacy = await this.deps.kv.read(KEYS.botState, isPersistedBot);
       const loaded = await this.store.load(legacy);
       if (loaded.fromLegacy) this.log("info", "MIGRATE", "وضعیت ربات از نسخهٔ قبلی به پایگاه دادهٔ IndexedDB منتقل شد.");
-      const restored = restoreState(loaded.doc.machine.state);
-      await this.store.update((d) => ({ ...d, machine: { ...d.machine, state: restored.state } }));
-      if (restored.recovered) this.log("warn", "RESTORED", "وضعیت پس از تازه‌سازی بازیابی شد؛ پایش تا بررسی دوبارهٔ صفحه متوقف است.");
+      await this.engine.restore();
       const last = await this.deps.kv.read(KEYS.lastMazaneh, isLastMazaneh);
       if (last) this.watcher.dedupe.restore(last.price, last.seq);
     } catch {
@@ -219,7 +245,7 @@ export class ContentApp {
     this.hostGuard = guard;
     this.deps.doc.addEventListener("keydown", this.onKey, true);
     for (const t of PICK_GUARD_EVENTS) this.deps.win.addEventListener(t, this.onPickGuard, true);
-    if (this.state === "COLLECTING") this.watcher.start();
+    if (WATCH_STATES.has(this.state)) this.watcher.start();
     this.heartbeat = setInterval(() => void this.tick(), this.heartbeatMs);
     this.log("info", "ACTIVATE", "صفحهٔ بازار دموی مظنه تشخیص داده شد.");
     this.renderNow();
@@ -237,7 +263,7 @@ export class ContentApp {
     for (const t of PICK_GUARD_EVENTS) this.deps.win.removeEventListener(t, this.onPickGuard, true);
     this.pickingFor = null;
     this.panel.unmount();
-    if (this.state === "COLLECTING") await this.setState("HALTED");
+    await this.engine.onLeavePage();
   }
 
   async tick(): Promise<void> {
@@ -245,7 +271,7 @@ export class ContentApp {
     const href = this.deps.win.location.href;
     const now = this.sched.now();
     // Slow heartbeat read in addition to mutations, so a frozen page is detected as silence.
-    if (this.state !== "STOPPED") this.watcher.readNow();
+    if (this.state !== "STOPPED" && this.state !== "HALTED") this.watcher.readNow();
     else this.lastRead = readField(this.deps.doc, this.calibration.mazanehPrice);
     this.demo = verifyDemo(this.deps.doc, href, this.calibration.demoIndicator);
     this.account = readAccount(this.deps.doc, this.calibration);
@@ -285,11 +311,13 @@ export class ContentApp {
       emergencyStop: this.emergencyStop,
     });
     const blocking = this.haltReasons.some((r) => COLLECTION_BLOCKING.has(r));
-    if (this.state === "COLLECTING" && blocking) {
-      await this.setState("HALTED");
+    if ((this.state === "COLLECTING" || this.state === "DRY_RUN" || this.state === "ARMED_DEMO") && blocking) {
+      await this.engine.haltCollection("collection-blocking cause");
       this.watcher.stop();
       this.log("error", "HALT", `جمع‌آوری متوقف شد: ${this.haltReasons.filter((r) => COLLECTION_BLOCKING.has(r)).map((r) => HALT_REASON_FA[r]).join("، ")}`);
     }
+    await this.engine.onSnapshot(this.snapshot(), this.currentSignal());
+    if (!WATCH_STATES.has(this.state)) this.watcher.stop();
     this.renderNow();
   }
 
@@ -311,50 +339,87 @@ export class ContentApp {
 
   async start(): Promise<void> {
     if (!this.active) return;
-    if (!(await this.store.update((d) => ({ ...d, machine: { ...d.machine, emergencyStop: false } })))) {
-      this.log("error", "STORAGE", "ذخیرهٔ وضعیت ناموفق بود؛ پایش شروع نشد.");
+    if (!(await this.engine.startMonitoring())) {
+      this.renderNow();
       return;
     }
-    const t = transition(this.state, "COLLECTING");
-    if (!t.ok) {
-      this.log("warn", "TRANSITION", t.reason);
-      return;
-    }
-    await this.setState("COLLECTING");
     this.watcher.start();
-    this.log("info", "START", "پایش فقط‌خواندنی شروع شد.");
+    this.log("info", "START", "پایش شروع شد (اجرای خشک پیش‌فرض است؛ هیچ کلیکی انجام نمی‌شود).");
+    await this.tick();
+  }
+
+  async dryRun(): Promise<void> {
+    if (!this.active) return;
+    if (await this.engine.startDryRun()) this.watcher.start();
     await this.tick();
   }
 
   async stop(): Promise<void> {
-    this.watcher.stop();
-    await this.setState("STOPPED");
-    this.log("info", "STOP", "پایش متوقف شد.");
-    this.renderNow();
-  }
-
-  /** In the read-only phase there is no position to close; the stop is persisted and blocks restart until the user presses Start. */
-  async emergency(): Promise<void> {
-    if (!(await this.store.update((d) => ({ ...d, machine: { ...d.machine, emergencyStop: true } })))) this.storageOk = false;
-    this.watcher.stop();
-    await this.setState(this.state === "STOPPED" ? "STOPPED" : "HALTED");
-    this.log("error", "EMERGENCY", "توقف اضطراری فعال شد. هیچ موقعیتی توسط این نسخه باز نمی‌شود.");
-    this.renderNow();
-  }
-
-  private async setState(s: BotState): Promise<void> {
-    if (s !== this.state) {
-      const t = transition(this.state, s);
-      if (!t.ok) {
-        this.log("error", "TRANSITION", t.reason);
-        return;
-      }
+    if (await this.engine.stop()) {
+      this.watcher.stop();
+      this.log("info", "STOP", "پایش متوقف شد.");
     }
-    if (!(await this.store.update((d) => ({ ...d, machine: { ...d.machine, state: s } })))) this.storageOk = false;
+    this.renderNow();
+  }
+
+  /** Emergency stop: locks entries now; an open/uncertain position keeps being monitored and can still be closed in a controlled way. */
+  async emergency(): Promise<void> {
+    if (!(await this.engine.emergency())) this.storageOk = false;
+    if (!POSITION_STATES.has(this.state)) this.watcher.stop();
+    this.renderNow();
+  }
+
+  async recheck(): Promise<void> {
+    this.watcher.readNow();
+    this.account = readAccount(this.deps.doc, this.calibration);
+    const snap = this.snapshot();
+    await this.engine.recheck(snap, "USER");
+    if (WATCH_STATES.has(this.state)) this.watcher.start();
+    await this.tick();
+  }
+
+  async closeRetry(): Promise<void> {
+    const snap = this.snapshot();
+    const mode = this.state === "CLOSE_PENDING" ? "USER_RETRY" : "USER";
+    await this.engine.requestClose(this.emergencyStop ? "EMERGENCY_MANUAL" : "MANUAL", snap, mode);
+    await this.tick();
+  }
+
+  /** Page snapshot for the engine: page values only (null when unreadable). */
+  snapshot(): PageSnapshot {
+    const now = this.sched.now();
+    const u = checkUrl(this.deps.win.location.href);
+    const num = (r: FieldRead | undefined | null) => (r && r.status === "OK" ? r.value : null);
+    const acc = this.account ?? readAccount(this.deps.doc, this.calibration);
+    const line = readField(this.deps.doc, this.calibration.lineValue);
+    return {
+      atUtcMs: now,
+      hostOk: u.ok || u.reason === "PATH",
+      pathOk: u.ok,
+      demoVerified: this.demo.verified,
+      priceStatus: this.lastRead?.status ?? "NOT_CALIBRATED",
+      price: num(this.lastRead),
+      msSincePriceSeen: this.watcher.lastValidAtUtcMs === null ? null : now - this.watcher.lastValidAtUtcMs,
+      totalBalance: num(acc.totalBalance),
+      portfolioValue: num(acc.portfolioValue),
+      blockedAmount: num(acc.blockedAmount),
+      margin: num(acc.margin),
+      pageVolume: this.controlStatus.volumeInput === "OK" ? this.volume : null,
+      displayedSpreadLines: num(this.spread),
+      lineValue: num(line),
+      ounceFreshness: classifyFreshness(this.ounce?.quote ?? null, now),
+    };
+  }
+
+  /** Current strategy signal from the REAL-data analysis (null when none). */
+  currentSignal(): EntrySignal | null {
+    const a = this.analysis;
+    if (!a || !a.decision.direction || a.decision.expectedNetLines === null || a.decision.expiresAtUtcMs === null) return null;
+    return { id: `${a.computedAtUtcMs}-${a.decision.direction}`, direction: a.decision.direction, expectedNetLines: a.decision.expectedNetLines, expiresAtUtcMs: a.decision.expiresAtUtcMs, reason: `lag ${a.lag.lagSec ?? "?"}s, residual ${a.fair?.residualLines ?? "?"} lines` };
   }
 
   private async recordSample(s: MazanehSample): Promise<void> {
-    if (this.state !== "COLLECTING") return;
+    if (!WATCH_STATES.has(this.state)) return;
     this.samplesThisSession += 1;
     try {
       await this.deps.kv.write<PersistedLastMazaneh>(KEYS.lastMazaneh, { price: s.price, seq: s.seq, tsUtcMs: s.tsUtcMs });
@@ -500,7 +565,8 @@ export class ContentApp {
     const v = (r: FieldRead | undefined) => (r && r.status === "OK" ? r.value : null);
     const entryReasons = this.haltReasons.map((r) => HALT_REASON_FA[r]);
     return {
-      botStateFa: STATE_FA[this.state] ?? this.state,
+      botStateFa: STATE_FA[this.state],
+      position: this.positionPanel(),
       halted: this.haltReasons.length > 0,
       haltReasonsFa: entryReasons.length ? [`ورود جدید ممنوع:`, ...entryReasons] : [],
       demo: { verified: this.demo.verified, evidence: this.demo.evidence },
@@ -533,6 +599,43 @@ export class ContentApp {
       pickingFor: this.pickingFor,
       samplesRecorded: this.samplesThisSession,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),
+    };
+  }
+
+  positionPanel(): PositionPanelView {
+    const m = this.engine.m;
+    const p = m.position;
+    const snap = this.snapshot();
+    const t = p ? this.engine.theoreticalNet(p, snap.price, snap) : null;
+    return {
+      state: m.state,
+      stateFa: STATE_FA[m.state],
+      actuatorEnabled: this.engine.actuatorCanAct,
+      actuatorNoteFa: NOOP_DETAIL_FA,
+      emergency: m.emergencyStop,
+      armed: m.state === "ARMED_DEMO",
+      canArm: m.state === "DRY_RUN",
+      lock: m.openCheckLock ? { blockedBefore: m.openCheckLock.blockedBefore, blockedSeen: m.openCheckLock.blockedSeen, portfolioBefore: m.openCheckLock.portfolioBefore, portfolioSeen: m.openCheckLock.portfolioSeen } : null,
+      position: p
+        ? {
+            side: p.side,
+            volume: p.volume,
+            entryPrice: p.entryDisplayedPrice,
+            blockedBefore: p.before.blockedAmount,
+            blockedAfterOpen: p.afterOpen?.blockedAmount ?? null,
+            expectedIncrease: p.expectedBlockedIncrease,
+            tp: p.takeProfitToman,
+            sl: p.stopLossToman,
+            theoreticalNet: t ? t.net : null,
+            closeLast: p.close?.last ?? null,
+          }
+        : null,
+      canRecheckOpen: m.openCheckLock !== null,
+      canRecheck: m.state === "RECOVERY_REQUIRED" || m.state === "UNKNOWN",
+      canClose: m.state === "OPEN" || m.state === "CLOSE_PENDING",
+      gate: (this.engine.lastGate?.checks ?? []).map((c) => ({ label: GATE_FA[c.id], ok: c.ok, detail: c.detail })),
+      haltCausesFa: this.engine.lastHaltCauses.map((c) => HALT_CAUSE_FA[c]),
+      latchedFa: m.latched.map((c) => HALT_CAUSE_FA[c]),
     };
   }
 

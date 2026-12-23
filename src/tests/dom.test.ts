@@ -9,6 +9,7 @@ import { KEYS, MemoryBackend, TypedStore } from "../storage/kv";
 import { MemoryExecRepo, MemoryExecStore } from "../storage/exec-repo";
 import type { Request, Response } from "../extension/messages";
 import type { MazanehSample } from "../core/market-data/types";
+import type { LiveAnalysis } from "../core/analysis/live";
 import type { Scheduler } from "../core/market-data/dedupe";
 import { FIXTURE_REAL_STRUCTURE_PAGE } from "./fixtures/real-structure-page";
 import { FIXTURE_CALIBRATION, FIXTURE_DEMO_PAGE, FIXTURE_NO_DEMO_PAGE } from "./fixtures/demo-page";
@@ -428,5 +429,99 @@ describe("Phase 5 account/risk section (integration, FIXTURE page = §10 example
     expect(app.risk.settings.profiles.BALANCED.stopLossToman).toBe(300_000);
     expect(app.events.some((e) => e.text.includes("تنظیمات رد شد"))).toBe(true);
     await app.dispose();
+  });
+});
+
+describe("Phase 6 controls in the panel (integration, NoopActuator)", () => {
+  const press = (app: ContentApp, text: string) => {
+    const b = Array.from(app.panel.shadowForTests!.querySelectorAll("button")).find((x) => (x.textContent ?? "").startsWith(text));
+    if (!b) throw new Error(`button not found: ${text}`);
+    b.click();
+  };
+
+  it("start → dry run → explicit arm (typed «دمو»); arm/close are labelled Phase 7 and nothing reaches the site", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const { app } = makeApp(dom, backend);
+    await app.init();
+    let siteClicks = 0;
+    for (const sel of [".buy", ".sell"]) doc.querySelector(sel)!.addEventListener("click", () => (siteClicks += 1));
+    const text = () => app.panel.shadowForTests!.textContent ?? "";
+    expect(text()).toContain("اجرای دمو هنوز فعال نشده (فاز ۷)");
+    await app.start();
+    expect(app.state).toBe("COLLECTING");
+    await app.dryRun();
+    expect(app.state).toBe("DRY_RUN");
+    app.renderNow();
+    const ack = app.panel.shadowForTests!.querySelector("input.ack") as HTMLInputElement;
+    ack.value = "دمو";
+    press(app, "فعال‌سازی صریح اجرای خودکار در دمو");
+    await flush();
+    await flush();
+    expect(app.state).toBe("ARMED_DEMO");
+    expect(app.events.some((e) => e.text.includes("اجرای دمو هنوز فعال نشده"))).toBe(true);
+    // a strategy signal while armed: the gate is evaluated, nothing is clicked
+    app.analysis = { computedAtUtcMs: 1, decision: { direction: "BUY", expectedNetLines: 30, expiresAtUtcMs: Number.MAX_SAFE_INTEGER, costLines: 12, safetyMarginLines: 4, rejectionsFa: [], mode: "DRY_RUN_ONLY" }, lag: { lagSec: 60, reasonsFa: [], confidence: "OK", validEvents: 0, intervalSec: null, publicationCadenceSec: null, quantizationSdSec: null, deliveryDelaySec: null }, fair: null, qualityWarningsFa: [], ounceRows: 0, mazanehRows: 0 } as unknown as LiveAnalysis;
+    await app.tick();
+    expect(app.engine.lastGate?.ok).toBe(false); // margin semantics unconfirmed, volume unreadable, …
+    expect(app.engine.lastGate?.failed).toEqual(expect.arrayContaining(["G5_ACCOUNT", "G7_VOLUME_MATCH"]));
+    expect(app.risk.ledger.demoExecutions).toBe(0);
+    expect(siteClicks).toBe(0);
+    expect(text()).toContain("دروازهٔ ۱۰ شرطی پیش از اقدام");
+    press(app, "توقف اضطراری");
+    await flush();
+    await flush();
+    expect(app.state).toBe("HALTED");
+    expect(app.emergencyStop).toBe(true);
+    await app.dispose();
+  });
+
+  it("a persisted OPEN position is restored as RECOVERY_REQUIRED and re-checked from the page before anything else; stop is refused meanwhile", async () => {
+    const backend0 = new MemoryBackend();
+    const s0 = execFor(backend0);
+    const r0 = makeApp(page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh"), backend0); // off-page: no tick runs
+    await r0.app.init();
+    await r0.app.store.update((d) => ({ ...d, machine: { ...d.machine, state: "OPEN", position: { tradeId: "x", volume: 1 } as never } }));
+    const r1 = makeApp(page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh"), backend0);
+    await r1.app.init();
+    expect(r1.app.state).toBe("RECOVERY_REQUIRED");
+    expect(await r1.app.engine.stop()).toBe(false);
+    expect(JSON.parse(s0.doc!.json).machine.position.tradeId).toBe("x");
+
+    const backend = new MemoryBackend();
+    await new TypedStore(backend).write(KEYS.calibration, FIXTURE_CALIBRATION);
+    const a1 = makeApp(page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh"), backend); // off-page writer: no tick
+    await a1.app.init();
+    // FIXTURE: write an OPEN machine state with a position whose page blocked amount was 2,300,000
+    await a1.app.store.update((d) => ({
+      ...d,
+      machine: {
+        ...d.machine,
+        state: "OPEN",
+        position: {
+          tradeId: "fx-1", signalId: "s", side: "BUY", volume: 1, entryReason: "FIXTURE", strategyVersion: "t", model: "t", dataQuality: [],
+          entryDisplayedPrice: 52_737, entryPriceKind: "DISPLAYED_INDICATIVE", bid: null, ask: null,
+          before: { atUtcMs: 1, totalBalance: 999_000_000, portfolioValue: 1_000_000, blockedAmount: 0, margin: 2_300_000 },
+          marginPerVolume: 2_300_000, expectedBlockedIncrease: 2_300_000, takeProfitToman: 500_000, stopLossToman: 300_000, estimatedCostToman: 276_000,
+          entryRequestedAtUtcMs: 1, entryActuation: "SENT", confirmDeadlineUtcMs: 2, openedAtUtcMs: 3,
+          afterOpen: { atUtcMs: 3, totalBalance: 999_000_000, portfolioValue: 1_000_000, blockedAmount: 2_300_000, margin: 2_300_000 },
+          close: null, contamination: [],
+        },
+      },
+    }));
+    await a1.app.dispose();
+    const dom = page();
+    const a2 = makeApp(dom, backend);
+    await a2.app.init();
+    await a2.app.tick();
+    // restored as RECOVERY_REQUIRED, then the first page read (blocked 0) finalized it: closed while offline
+    expect(a2.app.engine.m.restoredFrom).toBe("OPEN");
+    expect(a2.app.state).toBe("HALTED");
+    expect(a2.app.engine.m.position).toBeNull();
+    const trades = await new MemoryExecRepo(execFor(backend)).listTrades();
+    expect(trades.map((t) => [t.id, t.pageConfirmation])).toEqual([["fx-1", "CLOSED_WHILE_OFFLINE"]]);
+    await a2.app.dispose();
   });
 });

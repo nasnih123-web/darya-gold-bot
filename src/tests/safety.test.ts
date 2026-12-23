@@ -93,6 +93,11 @@ describe("Phase 6: execution only through the PageActuator boundary, Noop in pro
   it("production code never imports test fixtures", () => {
     for (const f of SRC) expect(strip(readFileSync(f, "utf8"))).not.toMatch(/from\s+["'][^"']*tests\//);
   });
+  it("the content script wires only the NoopActuator", () => {
+    const app = strip(readFileSync("src/extension/content/app.ts", "utf8"));
+    expect(app).toMatch(/new NoopActuator\(\)/);
+    expect(app).not.toMatch(/Fixture/);
+  });
   it("trade engine, gate and state machine are DOM-free", () => {
     for (const f of ["engine.ts", "gate.ts", "state.ts", "doc.ts", "doc-store.ts", "actuator.ts", "trade-record.ts"]) {
       const code = strip(readFileSync(`src/core/execution/${f}`, "utf8"));

@@ -31,6 +31,10 @@ button.set{border-color:#2bb3a3}
 .picks{display:flex;flex-wrap:wrap;gap:5px}
 .row{display:flex;flex-direction:column;margin:3px 0}
 .row input{background:#0b0e15;color:#e9edf4;border:1px solid #38445f;border-radius:6px;padding:3px 6px;font:inherit;direction:ltr;text-align:left}
+.noop{background:#2a1d0c;border:1px dashed #c9a227;color:#f3d36b;border-radius:8px;padding:4px 8px;margin:4px 0;font-size:12px}
+button:disabled{opacity:.45;cursor:not-allowed}
+input.ack{background:#0b0e15;color:#e9edf4;border:1px solid #d64550;border-radius:6px;padding:3px 6px;font:inherit;width:9em}
+.gate{margin:4px 0;padding-inline-start:4px;list-style:none;font-size:12px}.gate .ok{color:#2bb3a3}.gate .bad{color:#ff8a92}
 .hint{font-size:11px;color:#97a2b6;margin:4px 0}
 summary{cursor:pointer;color:#f3d36b}
 .log{max-height:140px;overflow:auto;font-size:11px;background:#0b0e15;border-radius:8px;padding:4px 6px}

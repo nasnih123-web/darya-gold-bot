@@ -43,8 +43,39 @@ export interface RiskPanelView {
   readonly settings: RiskSettings;
 }
 
+/** Trade machine / position section (spec §12–§15-د). */
+export interface PositionPanelView {
+  readonly state: string;
+  readonly stateFa: string;
+  readonly actuatorEnabled: boolean;
+  readonly actuatorNoteFa: string;
+  readonly emergency: boolean;
+  readonly armed: boolean;
+  readonly canArm: boolean;
+  readonly lock: { readonly blockedBefore: number | null; readonly blockedSeen: number | null; readonly portfolioBefore: number | null; readonly portfolioSeen: number | null } | null;
+  readonly position: {
+    readonly side: "BUY" | "SELL";
+    readonly volume: number;
+    readonly entryPrice: number | null;
+    readonly blockedBefore: number | null;
+    readonly blockedAfterOpen: number | null;
+    readonly expectedIncrease: number;
+    readonly tp: number;
+    readonly sl: number;
+    readonly theoreticalNet: number | null;
+    readonly closeLast: string | null;
+  } | null;
+  readonly canRecheckOpen: boolean;
+  readonly canRecheck: boolean;
+  readonly canClose: boolean;
+  readonly gate: readonly { readonly label: string; readonly ok: boolean; readonly detail: string }[];
+  readonly haltCausesFa: readonly string[];
+  readonly latchedFa: readonly string[];
+}
+
 export interface PanelView {
   readonly botStateFa: string;
+  readonly position: PositionPanelView;
   readonly halted: boolean;
   readonly haltReasonsFa: readonly string[];
   readonly demo: { readonly verified: boolean; readonly evidence: string | null };
@@ -72,6 +103,12 @@ export interface PanelView {
 
 export interface PanelActions {
   onStart(): void;
+  onDryRun(): void;
+  onArm(ack: string): void;
+  onDisarm(): void;
+  onRecheckOpen(): void;
+  onRecheck(): void;
+  onCloseRetry(): void;
   onStop(): void;
   onEmergency(): void;
   onPick(field: ReadField | ControlField): void;
@@ -200,6 +237,109 @@ export class Panel {
     return this.root;
   }
 
+  /**
+   * Bot controls and position (spec §15-د). The arm and close buttons are wired to the engine,
+   * whose only production actuator is the NoopActuator: they are labelled «اجرای دمو هنوز فعال
+   * نشده (فاز ۷)» and can never click anything on the site.
+   */
+  private controlSection(P: PositionPanelView): HTMLElement {
+    const d = this.doc;
+    const box = el(d, "div", "ctl");
+    box.append(el(d, "h4", "", "کنترل ربات"));
+    const st = el(d, "div", P.emergency || P.state === "HALTED" || P.state === "RECOVERY_REQUIRED" || P.state === "UNKNOWN" ? "state bad" : P.state === "STOPPED" ? "state warn" : "state ok");
+    st.append(el(d, "span", "", `ماشین حالت: ${P.stateFa} (${P.state})${P.emergency ? " · توقف اضطراری فعال" : ""}`));
+    box.append(st);
+    if (!P.actuatorEnabled) box.append(el(d, "div", "noop", `⛔ ${P.actuatorNoteFa} — دکمه‌های فعال‌سازی دمو و بستن هیچ کلیکی روی سایت انجام نمی‌دهند.`));
+    const row = el(d, "div", "actions");
+    const btn = (text: string, cls: string, fn: () => void, enabled = true) => {
+      const x = el(d, "button", cls, text);
+      x.type = "button";
+      if (!enabled) x.disabled = true;
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fn();
+      });
+      row.append(x);
+      return x;
+    };
+    btn("شروع پایش", "go", () => this.actions.onStart());
+    btn("اجرای خشک (پیش‌فرض)", "go", () => this.actions.onDryRun());
+    btn("توقف", "", () => this.actions.onStop());
+    btn("توقف اضطراری", "danger", () => this.actions.onEmergency());
+    box.append(row);
+    const arm = el(d, "div", "actions");
+    if (P.armed) {
+      const x = el(d, "button", "", `غیرفعال‌سازی دمو (${P.actuatorNoteFa})`);
+      x.type = "button";
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.actions.onDisarm();
+      });
+      arm.append(x);
+    } else {
+      const ack = el(d, "input", "ack");
+      ack.type = "text";
+      ack.setAttribute("placeholder", "برای فعال‌سازی «دمو» را تایپ کنید");
+      ack.setAttribute("aria-label", "تأیید فعال‌سازی دمو");
+      const x = el(d, "button", "danger", `فعال‌سازی صریح اجرای خودکار در دمو — ${P.actuatorNoteFa}`);
+      x.type = "button";
+      if (!P.canArm) x.disabled = true;
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.actions.onArm(ack.value);
+      });
+      arm.append(ack, x);
+    }
+    box.append(arm);
+    const rec = el(d, "div", "actions");
+    const rb = (text: string, cls: string, fn: () => void, enabled: boolean) => {
+      const x = el(d, "button", cls, text);
+      x.type = "button";
+      if (!enabled) x.disabled = true;
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fn();
+      });
+      rec.append(x);
+    };
+    rb("بررسی دوبارهٔ بازشدن از روی صفحه", P.canRecheckOpen ? "danger" : "", () => this.actions.onRecheckOpen(), P.canRecheckOpen);
+    rb("بررسی دوبارهٔ وضعیت موقعیت", "", () => this.actions.onRecheck(), P.canRecheck);
+    rb(`تلاش مجدد کنترل‌شده برای بستن — ${P.actuatorNoteFa}`, "", () => this.actions.onCloseRetry(), P.canClose);
+    box.append(rec);
+    if (P.lock) box.append(el(d, "div", "state bad", `ورود قبلی از روی صفحه تأیید نشد: مسدود ${fa(P.lock.blockedBefore)} → ${fa(P.lock.blockedSeen)}، پرتفو ${fa(P.lock.portfolioBefore)} → ${fa(P.lock.portfolioSeen)}. معاملهٔ تازه متوقف است.`));
+    if (P.position) {
+      const q = P.position;
+      const g = el(d, "div", "grid");
+      const c = (label: string, value: string) => {
+        const k = el(d, "div", "card small");
+        k.append(el(d, "small", "", label), el(d, "div", "mid", value));
+        g.append(k);
+      };
+      c("جهت / حجم", `${q.side === "BUY" ? "خرید" : "فروش"} / ${fa(q.volume, 1)}`);
+      c("قیمت ورود نمایشی", fa(q.entryPrice));
+      c("مسدود پیش → پس از ورود", `${fa(q.blockedBefore)} → ${fa(q.blockedAfterOpen)} (انتظار +${fa(q.expectedIncrease)})`);
+      c("حد سود / حد ضرر (داخلی، تضمینی نیست)", `${fa(q.tp)} / ${fa(q.sl)}`);
+      c("سود خالص نظری لحظه‌ای", fa(q.theoreticalNet));
+      c("آخرین وضعیت درخواست بستن", q.closeLast ?? "—");
+      box.append(el(d, "h4", "", "موقعیت (مرجع حقیقت: مبلغ مسدود صفحه)"), g);
+    }
+    if (P.latchedFa.length || P.haltCausesFa.length) {
+      const ul = el(d, "ul", "reasons");
+      for (const x of P.latchedFa) ul.append(el(d, "li", "", `قفل: ${x}`));
+      for (const x of P.haltCausesFa) if (!P.latchedFa.includes(x)) ul.append(el(d, "li", "", `ورود ممنوع: ${x}`));
+      box.append(ul);
+    }
+    if (P.gate.length) {
+      const gd = el(d, "details", "cal");
+      gd.append(el(d, "summary", "", `دروازهٔ ۱۰ شرطی پیش از اقدام: ${P.gate.filter((x) => x.ok).length}/۱۰`));
+      const ul = el(d, "ul", "gate");
+      for (const x of P.gate) ul.append(el(d, "li", x.ok ? "ok" : "bad", `${x.ok ? "✓" : "✗"} ${x.label}${x.ok ? "" : ` — ${x.detail}`}`));
+      gd.append(ul);
+      box.append(gd);
+    }
+    return box;
+  }
+
   /** Settings form (extension-owned inputs inside the closed shadow root; never site inputs). Values are validated by RiskBook before saving. */
   private settingsForm(st: RiskSettings): HTMLElement {
     const d = this.doc;
@@ -270,7 +410,7 @@ export class Panel {
     b.replaceChildren();
 
     const head = el(d, "div", "head");
-    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط‌خواندنی · دمو"));
+    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · بدون کلیک (فاز ۶)"));
     b.append(head);
 
     const state = el(d, "div", v.halted ? "state bad" : "state ok");
@@ -411,20 +551,7 @@ export class Panel {
       b.append(this.settingsForm(R.settings));
     }
 
-    const actions = el(d, "div", "actions");
-    const btn = (text: string, cls: string, fn: () => void) => {
-      const x = el(d, "button", cls, text);
-      x.type = "button";
-      x.addEventListener("click", (e) => {
-        e.stopPropagation();
-        fn();
-      });
-      actions.append(x);
-    };
-    btn("شروع پایش", "go", () => this.actions.onStart());
-    btn("توقف", "", () => this.actions.onStop());
-    btn("توقف اضطراری", "danger", () => this.actions.onEmergency());
-    b.append(actions);
+    b.append(this.controlSection(v.position));
 
     const cal = el(d, "details", "cal");
     cal.append(el(d, "summary", "", "کالیبراسیون عناصر خواندنی"));
@@ -468,6 +595,6 @@ export class Panel {
     const log = el(d, "div", "log");
     for (const ev of v.events) log.append(el(d, "div", `ev ${ev.level}`, `${ev.time} — ${ev.text}`));
     b.append(el(d, "h4", "", "گزارش رویدادها"), log);
-    b.append(el(d, "div", "foot", "سود تضمین‌شده‌ای وجود ندارد. این نسخه هیچ کلیک معاملاتی انجام نمی‌دهد."));
+    b.append(el(d, "div", "foot", "سود تضمین‌شده‌ای وجود ندارد. این نسخه هیچ کلیک معاملاتی انجام نمی‌دهد (اجرای دمو فاز ۷ است). پیش از هر استفادهٔ خودکار اجازهٔ کتبی پشتیبانی سایت لازم است."));
   }
 }
