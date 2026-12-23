@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "DaryaGold Latency Bot (Demo, no trading clicks)",
+  "name": "DaryaGold Latency Bot (DEMO only)",
   "short_name": "DG Latency",
-  "version": "0.6.0",
-  "description": "Research panel for the DaryaGold DEMO mazaneh market only: logging, lag analysis, dry run, risk limits and a demo state machine confirmed from page data. No trading clicks, no credentials, no real-market functionality.",
+  "version": "1.0.0",
+  "version_name": "1.0.0-rc",
+  "description": "DaryaGold DEMO mazaneh market only: logging, lag analysis, dry run (default), risk limits, page-confirmed demo state machine and a gated demo click executor. No credentials, no real-market functionality.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage"
@@ -29,7 +30,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "ربات تأخیر مظنه — فقط دمو، بدون کلیک معاملاتی"
+    "default_title": "ربات تأخیر مظنه — فقط دمو"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'"

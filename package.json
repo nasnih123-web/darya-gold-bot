@@ -1,8 +1,8 @@
 {
   "name": "darya-gold-bot",
-  "version": "0.6.0",
+  "version": "1.0.0-rc",
   "private": true,
-  "description": "DaryaGold demo-mazaneh latency research extension (MV3). Demo only. Phases 2-6: logging, analysis, dry-run, risk/account, persistent demo state machine with page confirmation; NO trading clicks (only a NoopActuator).",
+  "description": "DaryaGold DEMO-mazaneh latency research extension (MV3). Demo only: logging, lag analysis, dry run (default), risk limits, persistent demo state machine confirmed from page data, and a gated demo click executor (explicit arm, owner permission declaration, 10-condition gate re-checked before each single click). No real-market functionality.",
   "type": "module",
   "license": "UNLICENSED",
   "engines": {
@@ -15,7 +15,10 @@
     "build": "node scripts/build.mjs",
     "validate": "node scripts/validate.mjs",
     "zip": "node scripts/zip.mjs",
-    "ci": "npm run typecheck && npm run lint && npm run test && npm run build && npm run validate"
+    "ci": "npm run typecheck && npm run lint && npm run test && npm run build && npm run validate",
+    "build:e2e": "node scripts/build-e2e.mjs",
+    "e2e": "playwright test",
+    "package": "node scripts/package.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
