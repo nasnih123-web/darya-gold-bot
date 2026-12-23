@@ -1,21 +1,37 @@
 {
   "manifest_version": 3,
-  "name": "DaryaGold Latency Bot (Demo, Read-only)",
+  "name": "DaryaGold Latency Bot (Demo, no trading clicks)",
   "short_name": "DG Latency",
-  "version": "0.5.0",
-  "description": "Research panel for the DaryaGold DEMO mazaneh market only: logging, lag analysis and dry-run simulation. No trading clicks, no credentials, no real-market functionality.",
+  "version": "0.6.0",
+  "description": "Research panel for the DaryaGold DEMO mazaneh market only: logging, lag analysis, dry run, risk limits and a demo state machine confirmed from page data. No trading clicks, no credentials, no real-market functionality.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage"],
-  "host_permissions": ["https://api.gold-api.com/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://api.gold-api.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "content_scripts": [
     {
-      "matches": ["https://daryagold.com/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://daryagold.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }
   ],
-  "action": { "default_popup": "popup.html", "default_title": "ربات تأخیر مظنه — فقط دمو، فقط‌خواندنی" },
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ربات تأخیر مظنه — فقط دمو، بدون کلیک معاملاتی"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
 }

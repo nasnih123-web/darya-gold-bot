@@ -11,7 +11,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-syntax": [
         "error",
-        { selector: "CallExpression[callee.property.name='click']", message: "Phase 1 is read-only: no programmatic clicks." },
+        { selector: "CallExpression[callee.property.name='click']", message: "No programmatic clicks: the click executor (Phase 7) is not in scope; actuation goes through PageActuator (NoopActuator only)." },
         { selector: "CallExpression[callee.property.name='execCommand']", message: "execCommand is forbidden." },
       ],
     },
