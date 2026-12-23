@@ -1,0 +1,25 @@
+#darya-bot-panel{position:fixed;top:12px;left:12px;z-index:2147483647;width:340px;max-height:94vh;overflow:auto;background:#10141f;color:#f2f4f8;border:1px solid #d4af37;border-radius:14px;font-family:Tahoma,Arial,sans-serif;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.5);direction:rtl}
+#darya-bot-panel .db-head{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#171d2e;border-radius:14px 14px 0 0}
+#darya-bot-panel .db-badge{background:#d4af37;color:#10141f;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:bold}
+#darya-bot-panel #db-min{margin-inline-start:auto;background:none;border:none;color:#f2f4f8;font-size:16px;cursor:pointer}
+#darya-bot-panel.db-collapsed .db-body{display:none}
+#darya-bot-panel .db-body{padding:10px 12px;display:flex;flex-direction:column;gap:9px}
+#darya-bot-panel .db-warn{background:#3a2b12;border:1px solid #d4af37;border-radius:8px;padding:7px 9px;line-height:1.7}
+#darya-bot-panel .db-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#darya-bot-panel .db-grid>div{background:#171d2e;border-radius:10px;padding:8px}
+#darya-bot-panel .db-big{font-size:19px;font-weight:bold;color:#ffd75e;margin-top:2px}
+#darya-bot-panel small{color:#9aa4b5}
+#darya-bot-panel .db-presets{display:flex;gap:6px}
+#darya-bot-panel button{background:#232b42;color:#f2f4f8;border:1px solid #3a4566;border-radius:8px;padding:7px 10px;cursor:pointer;font-family:inherit}
+#darya-bot-panel button:hover{border-color:#d4af37}
+#darya-bot-panel .db-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#darya-bot-panel label{display:flex;flex-direction:column;gap:3px;color:#c8d0de}
+#darya-bot-panel input,#darya-bot-panel select{background:#0b0f18;color:#f2f4f8;border:1px solid #3a4566;border-radius:7px;padding:6px;font-family:inherit}
+#darya-bot-panel .db-check{flex-direction:row;align-items:center;gap:6px}
+#darya-bot-panel .db-actions{display:flex;gap:8px}
+#darya-bot-panel .db-go{flex:1;background:#1d7a3a;border-color:#2fae57;font-weight:bold;font-size:15px;padding:10px}
+#darya-bot-panel .db-danger{flex:1;background:#8c1f28;border-color:#c0392b;font-weight:bold;font-size:15px;padding:10px}
+#darya-bot-panel .db-status{background:#171d2e;border-radius:8px;padding:8px;line-height:1.8;min-height:34px}
+#darya-bot-panel .db-pick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#darya-bot-panel .db-log{font-size:11px;color:#9aa4b5;line-height:1.9;max-height:130px;overflow:auto}
+#darya-bot-panel summary{cursor:pointer;color:#ffd75e}
