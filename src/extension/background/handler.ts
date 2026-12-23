@@ -11,6 +11,8 @@ import type { HistoryDb } from "../../storage/history-db";
 import { buildDaryaSeries, buildOunceSeries } from "../../core/market-data/align";
 import { chartPoints, liveAnalysis, type LiveAnalysis } from "../../core/analysis/live";
 import type { MazanehSample, OunceQuote } from "../../core/market-data/types";
+import { IdbExecRepo, isExecDoc } from "../../storage/exec-repo";
+import { isTradeRecord } from "../../core/execution/trade-record";
 
 const ANALYSIS_WINDOW_MS = 24 * 3600_000;
 const ANALYSIS_CACHE_MS = 60_000;
@@ -49,6 +51,7 @@ export function createHandler(deps: HandlerDeps) {
     dbPromise = null;
     throw e;
   }));
+  const exec = new IdbExecRepo(db);
 
   return async function handle(msg: unknown, senderUrl: string | undefined): Promise<Response> {
     if (!isRequest(msg)) return { ok: false, error: "unknown message" };
@@ -90,6 +93,17 @@ export function createHandler(deps: HandlerDeps) {
           analysisCache = { at: t, key, value };
           return { ok: true, analysis: value };
         }
+        case "EXEC_LOAD":
+          return { ok: true, exec: await exec.load() };
+        case "EXEC_SAVE":
+          if (!isExecDoc(msg.doc)) return { ok: false, error: "invalid exec document" };
+          return { ok: true, cas: await exec.save(msg.doc) };
+        case "TRADE_PUT":
+          if (!isTradeRecord(msg.trade)) return { ok: false, error: "invalid trade record" };
+          await exec.putTrade(msg.trade);
+          return { ok: true };
+        case "TRADES_LIST":
+          return { ok: true, trades: await exec.listTrades() };
       }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };

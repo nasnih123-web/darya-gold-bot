@@ -17,6 +17,21 @@ export type BotState =
   | "HALTED"
   | "RECOVERY_REQUIRED";
 
+export const ALL_STATES: readonly BotState[] = [
+  "STOPPED",
+  "COLLECTING",
+  "DRY_RUN",
+  "ARMED_DEMO",
+  "ENTRY_PENDING",
+  "OPEN_PENDING_CONFIRMATION",
+  "OPEN",
+  "CLOSE_PENDING",
+  "CLOSED_PENDING_CONFIRMATION",
+  "UNKNOWN",
+  "HALTED",
+  "RECOVERY_REQUIRED",
+];
+
 export const PHASE1_ALLOWED_STATES: ReadonlySet<BotState> = new Set<BotState>(["STOPPED", "COLLECTING", "HALTED"]);
 
 const PHASE1_TRANSITIONS: Readonly<Record<string, readonly BotState[]>> = {

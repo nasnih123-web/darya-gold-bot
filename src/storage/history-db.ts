@@ -12,11 +12,17 @@
  * store at most; typical use (one change every few seconds, 8 h/day) stays far below that.
  * Dedupe (schema v2): market rows carry a dedupe key `dk` under a unique index, so a retried
  * message or a repeated quote is never stored twice.
+ * Schema v3 (Phase 5/6): `exec` (keyPath k) holds the execution document — machine state, open
+ * position, daily ledger and risk settings — written with compare-and-swap on a revision number
+ * inside ONE readwrite transaction (a stale writer, e.g. a second tab, is refused). `trades`
+ * (keyPath id) holds §17 trade records; they are not age-pruned (see DEFAULT_MAX_TRADES).
  */
 import type { MazanehSample, OunceQuote } from "../core/market-data/types";
 
 export const DB_NAME = "darya-gold-bot";
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
+/** Trade records are never age-pruned; only the oldest beyond this count are (≈ 2 KB each ⇒ ≤ ~40 MB). */
+export const DEFAULT_MAX_TRADES = 20_000;
 export const DEFAULT_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 export const DEFAULT_MAX_ROWS_PER_STORE = 200_000;
 
@@ -34,7 +40,9 @@ export const mazanehKey = (s: MazanehSample): string => `${s.tsUtcMs}|${s.price}
 /** A quote is a duplicate when publication time and price repeat (receive time does not matter). */
 export const ounceKey = (q: OunceQuote): string => (q.updatedAtUtcMs === null ? `null|${q.receivedAtUtcMs}|${q.price}` : `${q.updatedAtUtcMs}|${q.price}`);
 
-export type StoreName = "mazaneh" | "ounce" | "events";
+export type StoreName = "mazaneh" | "ounce" | "events" | "trades";
+
+export type CasResult = { readonly ok: true; readonly rev: number } | { readonly ok: false; readonly storedRev: number | null; readonly reason: "REVISION_CONFLICT" | "BAD_REVISION" };
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -75,6 +83,9 @@ export class HistoryDb {
       if (!db.objectStoreNames.contains("ounce")) db.createObjectStore("ounce", { autoIncrement: true }).createIndex("ts", "receivedAtUtcMs");
       if (!db.objectStoreNames.contains("events")) db.createObjectStore("events", { autoIncrement: true }).createIndex("ts", "tsUtcMs");
       // v2: unique dedupe-key index on market stores (rows from v1 have no dk and are not indexed).
+      // v3: execution document + trade records.
+      if (!db.objectStoreNames.contains("exec")) db.createObjectStore("exec", { keyPath: "k" });
+      if (!db.objectStoreNames.contains("trades")) db.createObjectStore("trades", { keyPath: "id" }).createIndex("ts", "createdAtUtcMs");
       const tx = open.transaction;
       if (tx) {
         for (const name of ["mazaneh", "ounce"] as const) {
@@ -133,6 +144,56 @@ export class HistoryDb {
   }
   async addEvent(e: EventRecord): Promise<void> {
     await this.add("events", e);
+  }
+
+  /** Reads the execution document stored under `k` (null if none). */
+  async execGet<T>(k: string): Promise<T | null> {
+    const tx = this.db.transaction("exec", "readonly");
+    const row = (await req(tx.objectStore("exec").get(k))) as { k: string; rev: number; doc: T } | undefined;
+    return row ? row.doc : null;
+  }
+
+  /**
+   * Compare-and-swap write: succeeds only if the stored revision is exactly `rev − 1` (or there
+   * is no row and rev = 1). Read and write happen in one readwrite transaction.
+   */
+  async execCas<T>(k: string, rev: number, doc: T): Promise<CasResult> {
+    if (!Number.isInteger(rev) || rev < 1) return { ok: false, storedRev: null, reason: "BAD_REVISION" };
+    const tx = this.db.transaction("exec", "readwrite");
+    const os = tx.objectStore("exec");
+    const cur = (await req(os.get(k))) as { rev: number } | undefined;
+    const storedRev = cur ? cur.rev : null;
+    if ((storedRev === null && rev !== 1) || (storedRev !== null && storedRev !== rev - 1)) {
+      tx.abort();
+      await txDone(tx).catch(() => undefined);
+      return { ok: false, storedRev, reason: "REVISION_CONFLICT" };
+    }
+    os.put({ k, rev, doc });
+    await txDone(tx);
+    return { ok: true, rev };
+  }
+
+  /** Inserts or updates one trade record (by id); prunes the oldest beyond maxTrades. */
+  async tradePut(rec: { readonly id: string; readonly createdAtUtcMs: number }, maxTrades = DEFAULT_MAX_TRADES): Promise<void> {
+    const tx = this.db.transaction("trades", "readwrite");
+    const os = tx.objectStore("trades");
+    os.put(rec);
+    const count = await req(os.count());
+    if (count > maxTrades) {
+      let toDelete = count - maxTrades;
+      const cur = os.index("ts").openCursor();
+      await new Promise<void>((resolve, reject) => {
+        cur.onsuccess = () => {
+          const c = cur.result;
+          if (!c || toDelete <= 0) return resolve();
+          c.delete();
+          toDelete -= 1;
+          c.continue();
+        };
+        cur.onerror = () => reject(cur.error ?? new Error("cursor failed"));
+      });
+    }
+    await txDone(tx);
   }
 
   /** Deletes rows older than maxAgeMs from every store. Returns the number deleted. */
