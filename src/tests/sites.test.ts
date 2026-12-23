@@ -23,8 +23,8 @@ describe("DaryaGold adapter (unchanged behaviour behind the interface)", () => {
     expect(DARYAGOLD_ADAPTER.clickCapability).toBe("GATED_DEMO");
     expect(DARYAGOLD_ADAPTER.demoUrlAllowlist).toEqual([DEMO]);
   });
-  it("demo verification comes from the site's own heading, never from a bare «دمو»", () => {
-    const ok = new JSDOM(`<body><h1>دموی معاملات مظنه</h1></body>`).window.document;
+  it("demo verification comes from the site's own title + breadcrumb link, never from a bare «دمو»", () => {
+    const ok = new JSDOM(`<head><title>دموی معاملات مظنه طلا</title></head><body><a href="/market/demo">دمو معاملات مظنه</a></body>`, { url: DEMO }).window.document;
     const bare = new JSDOM(`<body><a>دمو</a></body>`).window.document;
     expect(DARYAGOLD_ADAPTER.verifyDemo(ok, DEMO).verified).toBe(true);
     expect(DARYAGOLD_ADAPTER.verifyDemo(bare, DEMO).verified).toBe(false);

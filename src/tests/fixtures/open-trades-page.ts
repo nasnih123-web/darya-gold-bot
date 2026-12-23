@@ -6,7 +6,7 @@
 export const FIXTURE_OPEN_TRADES_PAGE = `<!doctype html><html lang="fa-IR"><head><title>دموی معاملات مظنه طلا</title></head><body>
 <div class="legacy-ext-panel"><span>ربات دموی مظنهٔ طلا</span><span class="tag">فقط دمو</span></div>
 <header><nav><button class="nav-dd">دمو</button></nav></header>
-<div class="crumb"><span>دمو معاملات مظنه</span></div>
+<div class="crumb"><a href="/market/demo">دمو معاملات مظنه</a></div>
 <main>
   <section class="order-card">
     <div class="card-head"><h2>ثبت سفارش</h2></div>

@@ -83,7 +83,7 @@ export interface PanelView {
   readonly position: PositionPanelView;
   readonly halted: boolean;
   readonly haltReasonsFa: readonly string[];
-  readonly demo: { readonly verified: boolean; readonly evidence: string | null };
+  readonly demo: { readonly verified: boolean; readonly evidence: string | null; readonly reasonFa?: string; readonly hintFa?: string | null };
   readonly mazaneh: { readonly value: number | null; readonly statusFa: string; readonly ageSec: number | null };
   readonly ounce: {
     readonly value: number | null;
@@ -536,7 +536,7 @@ export class Panel {
       L ? `${CONF_FA[L.confidence] ?? L.confidence}${L.intervalSec ? ` · بازه ${fa(L.intervalSec[0], 0)}–${fa(L.intervalSec[1], 0)} ث` : ""} · ${fa(L.validEvents)} رویداد معتبر` : "هنوز تحلیلی انجام نشده",
       L && L.confidence === "OK" ? "" : "off",
     );
-    card("نشانهٔ دمو", v.demo.verified ? "تأیید شد" : "تأیید نشد", v.demo.evidence ? `شاهد: «${v.demo.evidence}»` : "از DOM سایت", v.demo.verified ? "" : "warn");
+    card("نشانهٔ دمو", v.demo.verified ? "تأیید شد" : "تأیید نشد", v.demo.hintFa ? `${v.demo.reasonFa ?? ""} — ${v.demo.hintFa}` : v.demo.evidence ? `شاهد: «${v.demo.evidence}»` : v.demo.reasonFa ?? "از DOM سایت", v.demo.verified ? "" : "warn");
     b.append(grid);
     b.append(el(d, "div", "src", `منبع اونس فعلی: ${v.ounce.source}${v.ounce.source.startsWith("gold-api") ? " — HTTP حدود ۳۰ ثانیه‌ای؛ برای تأخیرهای چندثانیه‌ای کافی نیست و عملیاتی نیست." : ""}${v.ounce.error ? ` خطا: ${v.ounce.error}` : ""}`));
     // 1.1 §13 part 1 (XAU source) and part 4 (FX): honest states, never "live" without measured quality.

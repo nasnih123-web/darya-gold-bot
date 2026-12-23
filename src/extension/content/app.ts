@@ -30,7 +30,7 @@ import type { ChartData, Request, Response } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
 import type { FeedsPublicStatus } from "../background/feeds";
 import { Panel, type PanelView } from "../panel/panel";
-import type { DemoVerification } from "./demo-verify";
+import { DEMO_REASON_FA, type DemoVerification } from "./demo-verify";
 import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
 import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
@@ -807,7 +807,7 @@ export class ContentApp {
       position: this.positionPanel(),
       halted: this.haltReasons.length > 0,
       haltReasonsFa: entryReasons.length ? [`ورود جدید ممنوع:`, ...entryReasons] : [],
-      demo: { verified: this.demo.verified, evidence: this.demo.evidence },
+      demo: { verified: this.demo.verified, evidence: this.demo.evidence, reasonFa: DEMO_REASON_FA[this.demo.reason], hintFa: this.demo.hintFa ?? null },
       mazaneh: {
         value: this.lastRead?.status === "OK" ? this.lastRead.value : null,
         statusFa: FIELD_STATUS_FA[this.lastRead?.status ?? "NOT_CALIBRATED"],

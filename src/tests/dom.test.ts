@@ -19,9 +19,9 @@ const page = (html = FIXTURE_DEMO_PAGE, url = DEMO_URL) => new JSDOM(html, { url
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("verifyDemo", () => {
-  it("verifies a short site-owned demo label on the exact path", () => {
+  it("verifies title + site breadcrumb link on the exact path", () => {
     const d = page();
-    expect(verifyDemo(d.window.document, DEMO_URL)).toEqual({ verified: true, reason: "OK", evidence: "دمو معاملات مظنه" });
+    expect(verifyDemo(d.window.document, DEMO_URL)).toMatchObject({ verified: true, reason: "OK" });
   });
   it("fails on any other URL even if the demo label exists", () => {
     const d = page(FIXTURE_DEMO_PAGE, "https://daryagold.com/market/mazaneh");
@@ -43,7 +43,14 @@ describe("verifyDemo", () => {
     other.textContent = "دمو";
     doc.body.appendChild(other);
     expect(verifyDemo(doc, DEMO_URL).verified).toBe(false);
-    expect(verifyDemo(doc, DEMO_URL, `#${EXT_HOST_ID} span`).reason).toBe("CALIBRATED_IN_EXTENSION");
+    expect(verifyDemo(doc, DEMO_URL, `#${EXT_HOST_ID} span`).reason).not.toBe("OK");
+    // On a page that passes title + breadcrumb, a calibrated indicator inside the extension is still rejected.
+    const ok = page().window.document;
+    const h2 = ok.createElement("div");
+    h2.id = EXT_HOST_ID;
+    h2.innerHTML = "<span>دمو معاملات مظنه</span>";
+    ok.body.appendChild(h2);
+    expect(verifyDemo(ok, DEMO_URL, `#${EXT_HOST_ID} span`).reason).toBe("CALIBRATED_IN_EXTENSION");
   });
   it("calibrated indicator must be unique, site-owned and contain دمو", () => {
     const doc = page().window.document;

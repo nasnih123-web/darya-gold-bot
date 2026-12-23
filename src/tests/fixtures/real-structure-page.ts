@@ -11,7 +11,7 @@ export const FIXTURE_REAL_STRUCTURE_PAGE = `<!doctype html><html lang="fa-IR"><h
   <a href="/">دریاگلد</a><button class="nav-dd">معاملات تعهدی</button><button class="nav-dd">دمو</button>
   <a href="/rules">قوانین</a><a href="/faq">سوالات متداول</a><a href="/panel">پنل کاربری</a>
 </nav></header>
-<div class="crumb"><span>دمو معاملات مظنه</span></div>
+<div class="crumb"><a href="/market/demo">دمو معاملات مظنه</a></div>
 <main>
   <section class="book"><h2>سفارش ها</h2>
     <div class="row"><span>۵۲۷۱۴</span><span>۷</span></div>

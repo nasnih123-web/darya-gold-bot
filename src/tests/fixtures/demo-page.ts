@@ -3,7 +3,8 @@
  * It is NOT a copy of the real site; the real DOM has not been inspected yet.
  * Used only in unit tests; never shipped to the operational panel.
  */
-export const FIXTURE_DEMO_PAGE = `<!doctype html><html lang="fa"><head><title>FIXTURE</title></head><body>
+export const FIXTURE_DEMO_PAGE = `<!doctype html><html lang="fa"><head><title>دموی معاملات مظنه طلا</title><!-- FIXTURE --></head><body>
+<div class="crumb"><a href="/market/demo">دمو معاملات مظنه</a></div>
 <header><nav><h1 class="acct-kind">دمو معاملات مظنه</h1><span class="menu">دمو</span><a href="/market/mazaneh">بازار</a></nav></header>
 <main>
   <div class="quote"><span id="mazaneh-price">۵۲٬۷۳۷</span></div>

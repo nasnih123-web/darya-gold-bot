@@ -67,17 +67,18 @@ describe("CLOSE-PORTFOLIO DENYLIST", () => {
 });
 
 describe("demo verification on the real structure", () => {
-  it("verifies by the page-specific heading, outside extension elements", () => {
+  it("verifies by document title + site breadcrumb link, outside extension elements", () => {
     const d = doc();
     expect(findDemoHeading(d)!.textContent).toBe("دمو معاملات مظنه");
-    expect(verifyDemo(d, URL_)).toMatchObject({ verified: true, evidence: "دمو معاملات مظنه" });
+    expect(verifyDemo(d, URL_)).toMatchObject({ verified: true, reason: "OK", activeDemoNav: false });
   });
   it("nav «دمو» menu + another extension's «فقط دمو» panel alone do NOT verify", () => {
     const d = doc();
     d.querySelector(".crumb")!.remove();
-    expect(verifyDemo(d, URL_).verified).toBe(false);
-    expect(verifyDemo(d, URL_, ".nav-dd:nth-of-type(2)").reason).toBe("CALIBRATED_NO_DEMO_TEXT");
-    expect(verifyDemo(d, URL_, ".legacy-ext-panel .tag").reason).toBe("CALIBRATED_NO_DEMO_TEXT");
+    expect(verifyDemo(d, URL_)).toMatchObject({ verified: false, reason: "NO_BREADCRUMB" });
+    const full = doc();
+    expect(verifyDemo(full, URL_, ".nav-dd:nth-of-type(2)").reason).toBe("CALIBRATED_NO_DEMO_TEXT");
+    expect(verifyDemo(full, URL_, ".legacy-ext-panel .tag").reason).toBe("CALIBRATED_NO_DEMO_TEXT");
   });
   it("wrong path never verifies", () => {
     expect(verifyDemo(doc(), "https://daryagold.com/market/mazaneh").verified).toBe(false);
