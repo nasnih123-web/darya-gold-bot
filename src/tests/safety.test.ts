@@ -140,8 +140,11 @@ describe("shipped source: page actions only through the gated DomPageActuator", 
   });
 
   it("1.1: WebSocket only to the documented market-data endpoints, never to DaryaGold", () => {
-    const wss = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/wss?:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []);
+    const wss = SRC.flatMap((f) => strip(readFileSync(f, "utf8")).match(/wss?:\/\/[a-z0-9.-]+[^\s"'`]*/gi) ?? []).filter((u) => u !== "ws://127.0.0.1:${p.port}/copier");
     for (const u of wss) expect(u).toMatch(/^wss:\/\/(api\.goldprice\.dev\/v1\/stream|api\.tiingo\.com\/fx|api\.wallex\.ir\/connection\/websocket|ws\.okx\.com:8443\/ws\/v5\/public)$/);
+    // 1.3 TRADE COPIER: the ONLY plain ws:// URL is the loopback relay built from a validated pairing code (src/core/copier/pairing.ts).
+    const plain = SRC.filter((f) => /\bws:\/\//.test(strip(readFileSync(f, "utf8")))).map(rel);
+    expect(plain).toEqual(["src/core/copier/pairing.ts"]);
     // Exactly one place constructs sockets: the service worker's injected factory.
     const users = SRC.filter((f) => /\bnew\s+WebSocket\b/.test(strip(readFileSync(f, "utf8")))).map(rel);
     expect(users).toEqual(["src/extension/background/service-worker.ts"]);
