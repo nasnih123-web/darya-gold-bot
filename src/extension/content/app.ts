@@ -35,7 +35,7 @@ import type { FeedsPublicStatus } from "../background/feeds";
 import { Panel, type PanelView } from "../panel/panel";
 import { DEMO_REASON_FA, type DemoVerification } from "./demo-verify";
 import { parseOrderBook, readOrderCard, readPortfolioType, ORDER_TAB_FA, PORTFOLIO_TYPE_FA, type ObservedOrderBook } from "./observed-page";
-import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
+import { isCalibration, isExtensionOwned, readAccount, readField, selectorFor, hostIdFor, otherDgPanels, dgPanelVersionFa, EXT_HOST_ID, type AccountSnapshot, type Calibration, type ReadField } from "./page-reader";
 import { PriceWatcher } from "./price-watcher";
 import { findControlCandidate, findDemoHeading, findReadCandidate, READ_HINTS } from "./hints";
 import { CONTROL_FIELDS, CONTROL_STATUS_FA, fingerprintControl, isControlCalibration, readVolume, stripLegacyControls, validateControl, type ControlCalibration, type ControlField, type ControlStatus } from "./controls";
@@ -72,6 +72,11 @@ export interface AppDeps {
   readonly adapter?: SiteAdapter;
   /** 1.3 TRADE COPIER: messages to the service worker's copier link (absent ⇒ no copier on this page). */
   readonly copierSend?: (m: CopierMsg) => Promise<unknown>;
+  /**
+   * 1.3.1: per-instance key (version + extension id + random token) → the panel host id. Absent in unit
+   * tests (default id). Two builds never share an id, so no build ever removes another build's panel.
+   */
+  readonly instanceKey?: string;
 }
 
 interface PersistedBot {
@@ -100,6 +105,8 @@ const COLLECTION_BLOCKING: ReadonlySet<HaltReason> = new Set<HaltReason>([
   "PRICE_MISSING",
 ]);
 
+/** 1.3.1: upper bound of panel re-attachments per activation (no unbounded fight with a page or another extension). */
+const MAX_PANEL_REMOUNTS = 200;
 const PICK_GUARD_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click", "dblclick", "auxclick"] as const;
 
 const STATE_FA: Readonly<Record<BotState, string>> = {
@@ -178,6 +185,10 @@ export class ContentApp {
   readonly events: { tsUtcMs: number; level: EventLevel; text: string }[] = [];
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private hostGuard: MutationObserver | null = null;
+  /** 1.3.1: re-attachments of this instance's panel host (bounded: a page or extension fighting it cannot loop). */
+  private remounts = 0;
+  /** 1.3.1: last seen conflict text (another DaryaGold-bot build's panel on this page), for change logging. */
+  private lastConflict: string | null = null;
   private readonly heartbeatMs: number;
   private readonly priceSilenceLimitMs: number;
   /** While picking, swallow every pointer/mouse/touch event at the window capture phase (the first listener on the path) so a picked buy/sell button can never trigger the site. */
@@ -241,6 +252,7 @@ export class ContentApp {
       log: (l, c, t) => this.log(l, c, t),
       copierTpSlConfirmed: () => this.copier?.config.tpSlMeaningConfirmed === true,
       strategyIdle: () => this.strategyIdle(),
+      conflict: () => this.conflictFa(),
     });
     this.copier = deps.copierSend
       ? new CopierController({
@@ -272,7 +284,7 @@ export class ContentApp {
       onRecheck: () => void this.recheck(),
       onCloseRetry: () => void this.closeRetry(),
       onSettings: (patch) => void this.risk.updateSettings(patch, "فرم تنظیمات").then(() => this.renderNow()),
-    });
+    }, deps.instanceKey ? hostIdFor(deps.instanceKey) : EXT_HOST_ID);
     this.route = new RouteWatcher(deps.win, (href) => void this.onRoute(href));
     this.watcher = new PriceWatcher(deps.doc, () => this.calibration.mazanehPrice, {
       onRead: (r) => {
@@ -328,17 +340,22 @@ export class ContentApp {
 
   private activate(): void {
     this.active = true;
+    this.remounts = 0;
     this.panel.mount();
     const MO = (this.deps.win as unknown as { MutationObserver: typeof MutationObserver }).MutationObserver;
+    // 1.3.1: the guard re-attaches only THIS instance's host (bounded) and never removes another build's
+    // panel; another build's panel switches this build to observe-only with a visible warning.
     const guard = new MO(() => {
-      if (this.active && !this.panel.isMounted) {
+      if (this.active && !this.panel.isMounted && this.remounts < MAX_PANEL_REMOUNTS) {
+        this.remounts += 1;
         this.panel.mount();
         this.log("warn", "PANEL_REMOUNT", "پنل توسط صفحه حذف شده بود و دوباره (بدون نسخهٔ تکراری) نصب شد.");
       }
-      if (this.deps.doc.querySelectorAll(`#${EXT_HOST_ID}`).length > 1) this.panel.mount();
+      this.checkConflict();
     });
     guard.observe(this.deps.doc.documentElement, { childList: true, subtree: true });
     this.hostGuard = guard;
+    this.checkConflict();
     this.deps.doc.addEventListener("keydown", this.onKey, true);
     for (const t of PICK_GUARD_EVENTS) this.deps.win.addEventListener(t, this.onPickGuard, true);
     if (WATCH_STATES.has(this.state)) this.watcher.start();
@@ -353,6 +370,7 @@ export class ContentApp {
     this.watcher.stop();
     this.hostGuard?.disconnect();
     this.hostGuard = null;
+    this.lastConflict = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
     if (this.fastOunce) clearInterval(this.fastOunce);
@@ -905,10 +923,32 @@ export class ContentApp {
       pickingFor: this.pickingFor,
       tradeClose: { ok: tradeCloseCalibrationStatus(this.tradeClose) === "OK", statusFa: TRADE_CLOSE_STATUS_FA[tradeCloseCalibrationStatus(this.tradeClose)] },
       actuatorBlockersFa: this.actuator.readiness(),
+      conflictFa: this.conflictFa(),
       samplesRecorded: this.samplesThisSession,
       feeds: this.feeds,
       events: this.events.slice(0, 30).map((e) => ({ time: new Date(e.tsUtcMs).toLocaleTimeString("fa-IR"), level: e.level, text: e.text })),
     };
+  }
+
+  /**
+   * 1.3.1: Persian description of OTHER DaryaGold-bot builds' panels on this page (any version), or null.
+   * Read-only — those elements are never modified or removed. Non-null ⇒ observe-only (actuator).
+   */
+  conflictFa(): string | null {
+    if (!this.active) return null;
+    const others = otherDgPanels(this.deps.doc, this.panel.hostElement);
+    if (others.length === 0) return null;
+    const vers = Array.from(new Set(others.map(dgPanelVersionFa)));
+    return `${others.length.toLocaleString("fa-IR")} پنل دیگر (نسخهٔ ${vers.join("، ")}) — تا وقتی فعال است این نسخه فقط مشاهده می‌کند و هیچ کلیکی نمی‌زند. اگر همین الان افزونه را دوباره بارگذاری کرده‌اید، صفحه را یک بار تازه کنید.`;
+  }
+
+  private checkConflict(): void {
+    const c = this.conflictFa();
+    if (c === this.lastConflict) return;
+    this.lastConflict = c;
+    if (c) this.log("error", "EXT_CONFLICT", `نسخهٔ دیگری از افزونه در صفحه فعال است؛ حالت فقط‌مشاهده (بدون کلیک). ${c}`);
+    else this.log("info", "EXT_CONFLICT_CLEARED", "پنل نسخهٔ دیگر دیگر در صفحه نیست؛ حالت فقط‌مشاهده برداشته شد.");
+    this.renderNow();
   }
 
   /** 1.2.1 read-only page facts for the panel: «نوع پرتفو», «ثبت سفارش» tab, OBSERVED order book. */

@@ -239,7 +239,7 @@ test(`${L}: PRODUCTION build loads, mounts the panel only on the exact demo path
     expect((await fx(h)).buyClicks).toBe(0);
     await h.page.goto("https://daryagold.com/market/mazaneh");
     await h.page.waitForTimeout(2_000);
-    expect(await h.page.evaluate(() => document.getElementById("dg-latency-bot-host") === null)).toBe(true);
+    expect(await h.page.evaluate(() => document.querySelector('[id^="dg-bot-host-"]') === null)).toBe(true);
   } finally {
     await h.close();
   }

@@ -6,8 +6,27 @@
 import { parseDisplayedNumber } from "../../core/market-data/parse";
 import type { FieldRead } from "../../core/market-data/types";
 
-export const EXT_HOST_ID = "dg-latency-bot-host";
+/**
+ * ≤1.3.0: the panel host id shared by EVERY older build. Two builds on one page removed each other's host
+ * (see tests/multi-install.test.ts). From 1.3.1 this id is only RECOGNISED (as another build's panel), never
+ * created and never removed.
+ */
+export const LEGACY_HOST_ID = "dg-latency-bot-host";
+/** 1.3.1+: every panel host id starts with this prefix and continues with version + instance token. */
+export const HOST_ID_PREFIX = "dg-bot-host-";
 export const EXT_OWNED_ATTR = "data-dg-ext";
+/** 1.3.1+: the version of the build that owns a panel host (shown in the conflict warning). */
+export const EXT_VERSION_ATTR = "data-dg-ext-version";
+/** Host id of one content-script instance: prefix + sanitised key (version, extension id, random token). */
+export function hostIdFor(instanceKey: string): string {
+  const k = instanceKey.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  return HOST_ID_PREFIX + (k || "x");
+}
+/** Host id used when no instance key is given (unit tests). Production passes a per-instance key. */
+export const EXT_HOST_ID = hostIdFor("dev");
+
+/** Any DaryaGold-bot panel host of ANY build (≤1.3.0 shared id, 1.3.1+ prefixed ids, the owned attribute). */
+const ANY_DG_PANEL = `#${LEGACY_HOST_ID}, [id^="${HOST_ID_PREFIX}"], [${EXT_OWNED_ATTR}]`;
 
 /** Read-only fields available for calibration in Phase 1 (no trade controls). */
 export const READ_FIELDS = ["mazanehPrice", "spread", "totalBalance", "portfolioValue", "blockedAmount", "margin", "lineValue", "demoIndicator"] as const;
@@ -35,7 +54,20 @@ export function isCalibration(x: unknown): x is Calibration {
 }
 
 export function isExtensionOwned(el: Element): boolean {
-  return el.closest(`#${EXT_HOST_ID}, [${EXT_OWNED_ATTR}]`) !== null;
+  return el.closest(ANY_DG_PANEL) !== null;
+}
+
+/**
+ * Panels of OTHER DaryaGold-bot builds (any version) on this page: every element matching any build's host
+ * id or owned attribute that is not `own` and not inside it. Read-only: nothing here touches them.
+ */
+export function otherDgPanels(doc: Document, own: Element | null): Element[] {
+  return Array.from(doc.querySelectorAll(ANY_DG_PANEL)).filter((e) => e !== own && !(own && own.contains(e)) && !e.parentElement?.closest(ANY_DG_PANEL));
+}
+
+/** Persian label of another build's panel, e.g. «1.2.1» or «1.3.0 یا قدیمی‌تر». */
+export function dgPanelVersionFa(e: Element): string {
+  return e.getAttribute(EXT_VERSION_ATTR) ?? (e.id === LEGACY_HOST_ID ? "1.3.0 یا قدیمی‌تر" : "نامشخص");
 }
 
 function safeQueryAll(root: ParentNode, selector: string): Element[] | null {

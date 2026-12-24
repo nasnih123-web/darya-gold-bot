@@ -21,6 +21,8 @@
  *   6. the target element is re-identified now: buy/sell by its stored fingerprint (unique,
  *      site-owned, same tag and exact text «خرید»/«فروش», inside «ثبت سفارش», enabled); close by
  *      the open-trades row of THIS position (side + volume) and the calibrated path in that row;
+ *   8. (1.3.1) no other DaryaGold-bot build's panel is on the page (observe-only while one is) — checked in
+ *      readiness() and in pageCheck(), i.e. at the start and again as the last look before the click;
  *   7. the denylist (portfolio «بستن», «افزایش/کاهش پرتفو», «لغو سفارش») is checked on the element
  *      itself, then URL and heading are checked once more, then exactly ONE click is fired.
  * One click per request: a second request for the same trade (or the same close attempt) is never
@@ -80,6 +82,12 @@ export interface DomActuatorDeps {
   readonly copierTpSlConfirmed?: () => boolean;
   /** The latency-bot state machine is idle (no arm, no position): the copier and the bot never act together. */
   readonly strategyIdle?: () => boolean;
+  /**
+   * 1.3.1: Persian reason when another DaryaGold-bot build's panel is on this page, else null. While it is
+   * non-null this build is OBSERVE-ONLY: arming is refused and every click path (entry, close, copy open,
+   * copy close) answers NOT_SENT — checked at the start and again immediately before the click.
+   */
+  readonly conflict?: () => string | null;
 }
 
 /** One copied OPEN on the follower page: identical units, TP and SL to the leader row. */
@@ -128,8 +136,16 @@ export class DomPageActuator implements PageActuator {
     return this.d.lockStatus ? this.d.lockStatus() : currentLockStatus(this.d.now(), hasFixtureMarker(this.d.doc));
   }
 
+  /** 1.3.1: another DaryaGold-bot build is active on this page ⇒ observe-only (no clicks). */
+  private conflictReason(): string | null {
+    const c = this.d.conflict?.() ?? null;
+    return c ? `حالت فقط‌مشاهده: نسخهٔ دیگری از افزونهٔ ربات دریاگلد در همین صفحه فعال است (${c})` : null;
+  }
+
   readiness(): string[] {
     const r: string[] = [];
+    const cf = this.conflictReason();
+    if (cf) r.push(cf);
     const lock = this.lock();
     if (!lock.unlocked) r.push(...lock.reasonsFa);
     const s = this.d.settings();
@@ -147,6 +163,8 @@ export class DomPageActuator implements PageActuator {
   }
 
   private pageCheck(): Check {
+    const cf = this.conflictReason();
+    if (cf) return no(cf);
     const href = this.d.win.location.href;
     const u = checkUrl(href);
     if (!u.ok) return no(`آدرس مجاز نیست (${u.reason})`);
@@ -291,6 +309,8 @@ export class DomPageActuator implements PageActuator {
   /** Static blockers of the copier follower. Non-empty ⇒ the follower cannot be armed and nothing is clicked. */
   copierReadiness(): string[] {
     const r: string[] = [];
+    const cf = this.conflictReason();
+    if (cf) r.push(cf);
     const lock = this.copierLock();
     if (!lock.unlocked) r.push(...lock.reasonsFa);
     if (!isTradeCloseCalibration(this.d.tradeClose())) r.push("دکمهٔ «بستن معامله» در ردیف «معاملات باز» حساب دوم کالیبره نشده (بدون راه خروج، کپی ممنوع است)");

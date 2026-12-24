@@ -40,6 +40,8 @@ interface Rig {
   lock: LockStatus | null;
   clicks: Record<string, number>;
   logs: string[];
+  /** 1.3.1: another DaryaGold-bot build's panel on the page (observe-only), or null. */
+  conflict: string | null;
 }
 
 function rig(html = FIXTURE_OPEN_TRADES_PAGE, url = URL_): Rig {
@@ -69,6 +71,7 @@ function rig(html = FIXTURE_OPEN_TRADES_PAGE, url = URL_): Rig {
     lock: TEST_UNLOCKED,
     clicks,
     logs: [],
+    conflict: null,
   };
   const deps: DomActuatorDeps = {
     doc,
@@ -83,6 +86,7 @@ function rig(html = FIXTURE_OPEN_TRADES_PAGE, url = URL_): Rig {
     pageTpSlLevels: () => ({ tp: 52_750, sl: 52_670 }),
     log: (_l, code, text) => r.logs.push(`${code}: ${text}`),
     lockStatus: () => (r.lock ?? evaluateLock({ record: null, e2eFixtureUnlock: false, nowUtcMs: 1 })),
+    conflict: () => r.conflict,
   };
   r.act = new DomPageActuator(deps);
   return r;
@@ -294,5 +298,36 @@ describe("1.1 build-level operational lock (USER_DECLARED is not permission)", (
     const s = evaluateLock({ record: { schema: "dg-written-permission/1", issuer: "x" }, e2eFixtureUnlock: false, nowUtcMs: Date.UTC(2026, 11, 23) });
     expect(s.unlocked).toBe(false);
     expect(s.reasonsFa[0]).toMatch(/نامعتبر/);
+  });
+});
+
+describe("1.3.1: another DaryaGold-bot build on the page ⇒ observe-only (no clicks)", () => {
+  it("entry: readiness blocked, canAct false, NOT_SENT, zero clicks; clears when the other panel is gone", async () => {
+    const r = rig();
+    r.conflict = "1 پنل دیگر (نسخهٔ 1.2.1)";
+    expect(r.act.readiness().join(" ")).toContain("حالت فقط‌مشاهده");
+    expect(r.act.canAct).toBe(false);
+    expect(await r.act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    expect(total(r)).toBe(0);
+    r.conflict = null;
+    expect(r.act.readiness()).toEqual([]);
+    expect(await r.act.requestEntry(ENTRY)).toMatchObject({ status: "SENT" });
+    expect(total(r)).toBe(1);
+  });
+  it("a conflict appearing after the first checks is caught by the last look before the click", async () => {
+    const r = rig();
+    r.gate = () => {
+      r.conflict = "appeared mid-request";
+      return okGate();
+    };
+    expect(await r.act.requestEntry(ENTRY)).toMatchObject({ status: "NOT_SENT" });
+    expect(total(r)).toBe(0);
+  });
+  it("close: NOT_SENT and zero clicks while another build is active", async () => {
+    const r = rig();
+    toClose(r);
+    r.conflict = "x";
+    expect(await r.act.requestClose({ tradeId: "t1", side: "BUY", volume: 1 })).toMatchObject({ status: "NOT_SENT" });
+    expect(total(r)).toBe(0);
   });
 });

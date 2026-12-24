@@ -12,7 +12,8 @@
  *    a generic site has NO click capability (see src/sites/site-adapter.ts, clickPolicy).
  */
 import { PriceWatcher } from "../content/price-watcher";
-import { EXT_HOST_ID, EXT_OWNED_ATTR, isExtensionOwned, readField, selectorFor } from "../content/page-reader";
+import { EXT_OWNED_ATTR, EXT_VERSION_ATTR, hostIdFor, isExtensionOwned, readField, selectorFor } from "../content/page-reader";
+import { EXT_VERSION } from "../version";
 import { GENERIC_READ_FIELDS, isGenericCalibration, type GenericCalibration, type GenericField, type GenericSiteConfig } from "../../sites/generic-adapter";
 import { SITES_KEYS } from "../../sites/registry";
 import type { TypedStore } from "../../storage/kv";
@@ -115,10 +116,13 @@ export class GenericApp {
 
   private mount(): void {
     const doc = this.d.doc;
-    for (const old of Array.from(doc.querySelectorAll(`#${EXT_HOST_ID}`))) old.remove();
+    // 1.3.1: per-build id; only this build's own stale host is ever removed (never another build's panel).
+    const id = hostIdFor(`generic-${EXT_VERSION}`);
+    for (const old of Array.from(doc.querySelectorAll(`[id="${id}"]`))) old.remove();
     const host = doc.createElement("div");
-    host.id = EXT_HOST_ID;
+    host.id = id;
     host.setAttribute(EXT_OWNED_ATTR, "generic-panel");
+    host.setAttribute(EXT_VERSION_ATTR, EXT_VERSION);
     host.style.cssText = "position:fixed;bottom:12px;left:12px;z-index:2147483647;";
     this.root = host.attachShadow({ mode: "closed" });
     this.host = host;

@@ -6,6 +6,7 @@
  * engine and the DomPageActuator are the production code.
  */
 import { ContentApp } from "../../src/extension/content/app";
+import { EXT_VERSION } from "../../src/extension/version";
 import { ChromeStorageBackend, TypedStore } from "../../src/storage/kv";
 import type { Request, Response } from "../../src/extension/messages";
 import type { EntrySignal } from "../../src/core/execution/gate";
@@ -20,6 +21,8 @@ if (!w.__dgLatencyBotLoaded) {
     kv: new TypedStore(new ChromeStorageBackend()),
     send: (req: Request) => chrome.runtime.sendMessage<Request, Response>(req),
     copierSend: (m: CopierMsg) => chrome.runtime.sendMessage(m),
+    // 1.3.1: version + extension id + random token ⇒ a panel host id no other build or instance shares.
+    instanceKey: `${EXT_VERSION}-${chrome.runtime.id.slice(0, 8)}-${Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`,
     testSignalSource: (): EntrySignal | null => {
       const raw = document.documentElement.getAttribute("data-e2e-signal");
       if (!raw) return null;

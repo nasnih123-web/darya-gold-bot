@@ -25,6 +25,8 @@ interface Rig {
   controls: ControlCalibration;
   tradeClose: TradeCloseCalibration | null;
   logs: string[];
+  /** 1.3.1: another DaryaGold-bot build's panel on the page (observe-only), or null. */
+  conflict: string | null;
 }
 
 function rig(html = FIXTURE_OPEN_TRADES_PAGE): Rig {
@@ -57,6 +59,7 @@ function rig(html = FIXTURE_OPEN_TRADES_PAGE): Rig {
     controls: { buyButton: fp("buyButton", ".btn-buy"), sellButton: fp("sellButton", ".btn-sell"), volumeInput: fp("volumeInput", "#vol"), tpInput: fp("tpInput", ".tp-in"), slInput: fp("slInput", ".sl-in") },
     tradeClose: tc.cal,
     logs: [],
+    conflict: null,
   };
   const deps: DomActuatorDeps = {
     doc,
@@ -74,6 +77,7 @@ function rig(html = FIXTURE_OPEN_TRADES_PAGE): Rig {
     copierLock: () => r.lock,
     copierTpSlConfirmed: () => r.tpSlOk,
     strategyIdle: () => r.idle,
+    conflict: () => r.conflict,
   };
   r.act = new DomPageActuator(deps);
   return r;
@@ -206,5 +210,20 @@ describe("follower CLOSE: the follower's own row only, ONE click", () => {
     expect(r.clicks[".pf-row-close"] ?? 0).toBe(0);
     expect(r.clicks[".row-edit"] ?? 0).toBe(0);
     expect(r.clicks[".cancel-order"] ?? 0).toBe(0);
+  });
+});
+
+describe("1.3.1: another DaryaGold-bot build on the page ⇒ the follower is observe-only", () => {
+  it("copy OPEN and copy CLOSE refused (nothing written, nothing clicked); readiness names the conflict", async () => {
+    const r = rig();
+    r.conflict = "1 پنل دیگر (نسخهٔ 1.3.0 یا قدیمی‌تر)";
+    expect(r.act.copierReadiness().join(" ")).toContain("حالت فقط‌مشاهده");
+    expect((await r.act.requestCopyOpen({ ...OPEN, copyId: "C-1" }, clock)).status).toBe("NOT_SENT");
+    expect((await r.act.requestCopyClose({ copyId: "C-2", side: "BUY", volume: 1, entryPrice: 52_699 }, clock)).status).toBe("NOT_SENT");
+    expect(total(r)).toBe(0);
+    expect(r.orders).toEqual([]);
+    r.conflict = null;
+    expect((await r.act.requestCopyOpen({ ...OPEN, copyId: "C-3" }, clock)).status).toBe("SENT");
+    expect(total(r)).toBe(1);
   });
 });

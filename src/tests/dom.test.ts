@@ -202,11 +202,20 @@ describe("ContentApp lifecycle", () => {
     doc.getElementById(EXT_HOST_ID)!.remove();
     await flush();
     expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
-    // A stray duplicate host (e.g. from a second injected script) is removed.
+    // 1.3.1: a stale copy carrying THIS instance's own id is removed on mount() …
     const dup = doc.createElement("div");
     dup.id = EXT_HOST_ID;
     doc.body.appendChild(dup);
+    app.panel.mount();
+    expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
+    expect(dup.isConnected).toBe(false);
+    // … but another build's panel (≤1.3.0 shared id) is never touched (see multi-install.test.ts).
+    const other = doc.createElement("div");
+    other.id = "dg-latency-bot-host";
+    doc.body.appendChild(other);
     await flush();
+    app.panel.mount();
+    expect(other.isConnected).toBe(true);
     expect(doc.querySelectorAll(`#${EXT_HOST_ID}`).length).toBe(1);
     await app.dispose();
   });

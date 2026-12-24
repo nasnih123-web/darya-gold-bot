@@ -77,7 +77,7 @@ async function panelRoot(h: Harness): Promise<CdpNode> {
   let found: CdpNode | null = null;
   const walk = (n: CdpNode) => {
     if (found) return;
-    if (attr(n, "id") === "dg-latency-bot-host") found = n;
+    if ((attr(n, "id") ?? "").startsWith("dg-bot-host-")) found = n;
     for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c);
   };
   walk(root);

@@ -7,10 +7,11 @@
  * Phase 7: the panel never clicks the site itself. Arm/close requests go to the engine, whose
  * executor (DomPageActuator) re-checks every gate before its single click.
  */
-import { EXT_HOST_ID, EXT_OWNED_ATTR, READ_FIELD_FA, READ_FIELDS, type ReadField } from "../content/page-reader";
+import { EXT_HOST_ID, EXT_OWNED_ATTR, EXT_VERSION_ATTR, READ_FIELD_FA, READ_FIELDS, type ReadField } from "../content/page-reader";
 import type { FeedsPublicStatus } from "../background/feeds";
 import { feedLines } from "./feeds-view";
 import { PANEL_CSS } from "./panel-css";
+import { EXT_VERSION } from "../version";
 import type { ChartData } from "../messages";
 import type { LiveAnalysis } from "../../core/analysis/live";
 import { CONTROL_FIELD_FA, CONTROL_FIELDS, type ControlField } from "../content/controls";
@@ -80,6 +81,11 @@ export type PickField = ReadField | ControlField | "tradeClose";
 
 export interface PanelView {
   readonly botStateFa: string;
+  /**
+   * 1.3.1: another DaryaGold-bot build's panel is on this page (Persian warning), or null. While set, this
+   * build is OBSERVE-ONLY: the actuator refuses every click and arming (dom-actuator.ts).
+   */
+  readonly conflictFa?: string | null;
   readonly position: PositionPanelView;
   readonly halted: boolean;
   readonly haltReasonsFa: readonly string[];
@@ -220,17 +226,22 @@ export class Panel {
   constructor(
     private readonly doc: Document,
     private readonly actions: PanelActions,
+    /** 1.3.1: per-instance host id (version + extension id + random token); never another build's id. */
+    readonly hostId: string = EXT_HOST_ID,
   ) {}
 
-  /** Idempotent: removes stray duplicates and (re)attaches exactly one host. */
+  /**
+   * Idempotent: (re)attaches exactly one host of THIS instance. 1.3.1: only an element with this instance's
+   * own id is ever removed (a stale copy of itself); panels of other builds/extensions are never touched.
+   */
   mount(): void {
-    const existing = Array.from(this.doc.querySelectorAll(`#${EXT_HOST_ID}`));
-    for (const e of existing) if (e !== this.host) e.remove();
+    for (const e of Array.from(this.doc.querySelectorAll(`[id="${this.hostId}"]`))) if (e !== this.host) e.remove();
     if (this.host && this.host.isConnected) return;
     if (!this.host) {
       const host = this.doc.createElement("div");
-      host.id = EXT_HOST_ID;
+      host.id = this.hostId;
       host.setAttribute(EXT_OWNED_ATTR, "panel");
+      host.setAttribute(EXT_VERSION_ATTR, EXT_VERSION);
       const root = host.attachShadow({ mode: "closed" });
       const style = this.doc.createElement("style");
       style.textContent = PANEL_CSS;
@@ -265,6 +276,11 @@ export class Panel {
 
   unmount(): void {
     this.host?.remove();
+  }
+
+  /** This instance's host element (null before the first mount). */
+  get hostElement(): HTMLElement | null {
+    return this.host;
   }
 
   get isMounted(): boolean {
@@ -513,8 +529,13 @@ export class Panel {
     });
 
     const head = el(d, "div", "head");
-    head.append(el(d, "b", "title", "ربات تأخیر مظنه — دریاگلد"), el(d, "span", "badge", "فقط دمو · نسخهٔ 1.3.0-dev"));
+    head.append(el(d, "b", "title", `ربات تأخیر مظنه — دریاگلد ${EXT_VERSION}`), el(d, "span", "badge", `فقط دمو · نسخهٔ ${EXT_VERSION}`));
     b.append(head);
+    if (v.conflictFa) {
+      const cf = el(d, "div", "state bad conflict");
+      cf.append(el(d, "b", "", "⚠ نسخه‌ی قدیمی‌تر افزونه هم فعال است؛ آن را حذف یا غیرفعال کنید"), el(d, "br"), el(d, "span", "", v.conflictFa));
+      b.append(cf);
+    }
 
     const state = el(d, "div", v.halted ? "state bad" : "state ok");
     state.append(el(d, "span", "", `وضعیت: ${v.botStateFa}`));

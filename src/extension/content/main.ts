@@ -1,5 +1,6 @@
 /** Content-script entry: wires chrome.* to the testable ContentApp. */
 import { ContentApp } from "./app";
+import { EXT_VERSION } from "../version";
 import { ChromeStorageBackend, TypedStore } from "../../storage/kv";
 import type { Request, Response } from "../messages";
 import { COPIER_KEYS, isCopierConfig, isCopierMsg, type CopierMsg } from "../../core/copier/state";
@@ -18,6 +19,8 @@ if (!window.__dgLatencyBotLoaded) {
     kv: new TypedStore(new ChromeStorageBackend()),
     send: (req: Request) => chrome.runtime.sendMessage<Request, Response>(req),
     copierSend: (m: CopierMsg) => chrome.runtime.sendMessage(m),
+    // 1.3.1: version + extension id + random token ⇒ a panel host id no other build or instance shares.
+    instanceKey: `${EXT_VERSION}-${chrome.runtime.id.slice(0, 8)}-${Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`,
   });
   void app.init();
   wireCopier(app);
