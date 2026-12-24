@@ -21,8 +21,9 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-export async function launch(extDir: string, query = ""): Promise<Harness> {
-  const ext = resolve(extDir);
+export async function launch(extDir: string, query = "", extraExtDirs: readonly string[] = []): Promise<Harness> {
+  // 1.3.1: extra unpacked extensions (multi-install E2E: a legacy-build simulator or a second copy of this build).
+  const ext = [extDir, ...extraExtDirs].map((d) => resolve(d)).join(",");
   const ctx = await chromium.launchPersistentContext("", {
     // "chromium" = Playwright's Chromium with the new headless mode (extensions supported). E2E_CHANNEL=msedge tries installed Microsoft Edge.
     channel: process.env["E2E_CHANNEL"] ?? "chromium",
