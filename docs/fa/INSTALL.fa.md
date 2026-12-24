@@ -1,5 +1,6 @@
 # راهنمای نصب — Chrome و Edge (نسخهٔ 1.0.0-rc)
 
+> **1.3.1-dev:** پیش از نصب، هر نسخهٔ قدیمی‌تر همین افزونه را در `chrome://extensions` / `edge://extensions` **Remove** کنید (نسخه‌های تا 1.3.0 پنل یکدیگر را حذف می‌کردند). نام افزونه اکنون نسخه را نشان می‌دهد: «DaryaGold Bot 1.3.1-dev (DEMO only)». Firefox: [`../FIREFOX.fa.md`](../FIREFOX.fa.md).
 > این افزونه از فروشگاه Chrome یا Edge منتشر نشده است و به‌صورت «Load unpacked» (حالت توسعه‌دهنده) نصب می‌شود.
 > بارگذاری بستهٔ ZIP در **Chromium واقعی (Playwright)** آزموده شده است. **Google Chrome و Microsoft Edge نصب‌شده روی ویندوز/مک آزموده نشده‌اند.**
 
