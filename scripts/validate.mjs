@@ -34,5 +34,19 @@ for (const f of ["dist/content.js", "dist/popup.js"]) {
   try { execFileSync(process.execPath, ["--check", f]); } catch { errors.push(`syntax error in ${f}`); }
 }
 try { execFileSync(process.execPath, ["--input-type=module", "--check"], { input: readFileSync("dist/background.js") }); } catch { errors.push("syntax error in dist/background.js"); }
+// 1.3.1: the version is visible (name, panel, popup) so several installed builds are told apart.
+const verSrc = readFileSync("src/extension/version.ts", "utf8");
+check(verSrc.includes(`EXT_VERSION = "${pkg.version}"`), `src/extension/version.ts EXT_VERSION must equal package version ${pkg.version}`);
+check(typeof m.name === "string" && m.name.includes(pkg.version), `manifest name must contain the version ${pkg.version}: ${m.name}`);
+check(readFileSync("dist/popup.html", "utf8").includes(pkg.version), "popup.html must show the version");
+for (const size of ["16", "32", "48", "128"]) {
+  const f = m.icons?.[size];
+  check(typeof f === "string" && existsSync(join("dist", f)), `missing icon ${size}: ${f}`);
+  if (typeof f === "string" && existsSync(join("dist", f))) {
+    const b = readFileSync(join("dist", f));
+    check(b.subarray(1, 4).toString() === "PNG" && b.readUInt32BE(16) === Number(size) && b.readUInt32BE(20) === Number(size), `icon ${f} must be a ${size}x${size} PNG`);
+  }
+  check(m.action?.default_icon?.[size] === f, `action.default_icon ${size} must equal icons ${size}`);
+}
 if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
 console.log("validate ok: JSON, manifest safety properties, JS syntax, referenced files");

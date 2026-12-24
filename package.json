@@ -1,6 +1,6 @@
 {
   "name": "darya-gold-bot",
-  "version": "1.3.0-dev",
+  "version": "1.3.1-dev",
   "private": true,
   "description": "DaryaGold DEMO-mazaneh latency research extension (MV3) with a trade copier between the owner's two demo accounts in two browsers via a 127.0.0.1-only relay. Demo only: logging, lag analysis, dry run (default), risk limits, gated click executor locked at build level without a recorded written permission. Real market: locked slot, no code.",
   "type": "module",

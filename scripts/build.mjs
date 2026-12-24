@@ -38,4 +38,5 @@ await build({ ...common, entryPoints: ["src/extension/background/service-worker.
 await build({ ...common, entryPoints: ["src/extension/popup/popup.ts"], outfile: "dist/popup.js", format: "iife" });
 cpSync("src/extension/static/manifest.json", "dist/manifest.json");
 cpSync("src/extension/static/popup.html", "dist/popup.html");
+cpSync("src/extension/static/icons", "dist/icons", { recursive: true });
 console.log("build ok → dist/");
