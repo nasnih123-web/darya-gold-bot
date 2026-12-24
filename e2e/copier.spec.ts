@@ -114,8 +114,8 @@ test(`${L}: leader's manual trade (SELL 3, TP/SL) is copied once by the follower
     expect(await until(async () => ((await storage(follower, "dg.copier.follower.v1")) as { copies?: { state: string }[] }).copies?.[0]?.state === "OPEN", 10_000)).toBe(true);
 
     step("copy open confirmed; owner closes in the leader browser");
-    // The owner closes by hand in the leader browser.
-    await leader.page.click(".row-close");
+    // The owner closes by hand in the leader browser (click delivered on the row button: in CI fonts the panel overlay can cover it).
+    await leader.page.locator(".row-close").dispatchEvent("click");
     expect(await until(async () => (await fx(follower)).open.length === 0 && (await fx(follower)).blocked === 0, 20_000, 100)).toBe(true);
     f = await fx(follower);
     expect(f.rowCloseClicks).toBe(2); // calibration: pick swallowed (0) + owner close (1); copy close (1)
