@@ -14,9 +14,19 @@ const E2E = "dist-e2e";
 const BROWSER = process.env["E2E_CHANNEL"] === "msedge" ? "real Microsoft Edge" : "real Chromium";
 const L = `FIXTURE/${BROWSER}/copier`;
 
+/** Step log (shows in the CI log where a run stalls) + bounded actions: the harness contexts get a 20 s default timeout. */
+const step = (t: string) => console.log(`[copier e2e] ${new Date().toISOString()} ${t}`);
+async function launchBounded(): Promise<Harness> {
+  const h = await launch(E2E);
+  h.ctx.setDefaultTimeout(20_000);
+  h.page.setDefaultTimeout(20_000);
+  return h;
+}
+
 async function popup(h: Harness): Promise<Page> {
   const id = new URL(h.sw.url()).host;
   const p = await h.ctx.newPage();
+  p.setDefaultTimeout(20_000);
   await p.goto(`chrome-extension://${id}/popup.html`);
   return p;
 }
@@ -41,12 +51,15 @@ async function calibrateFollower(h: Harness) {
   await panelOpen(h, "کالیبراسیون عناصر خواندنی");
   await panelClick(h, "پیشنهاد خودکار");
   await until(async () => (await panelText(h)).includes("پیشنهاد خودکار: پذیرفته"), 15_000);
+  step("follower: pick «حد سود» / «حد ضرر» inputs");
+  // The owner's pick click is delivered ON the input element (the extension panel may overlap it in CI fonts).
   await panelClick(h, "ورودی «حد سود»");
-  await h.page.click(".tp-in");
-  await until(async () => !(await panelText(h)).includes("در حال انتخاب"), 5_000).catch(() => undefined);
-  await panelClick(h, "ورودی «حد ضرر»");
-  await h.page.click(".sl-in");
+  await h.page.locator(".tp-in").dispatchEvent("click");
   await h.page.waitForTimeout(400);
+  await panelClick(h, "ورودی «حد ضرر»");
+  await h.page.locator(".sl-in").dispatchEvent("click");
+  await h.page.waitForTimeout(400);
+  step("follower: manual trade + pick row close");
   await h.page.click(".tab[data-tab='open']");
   await h.page.fill("#fx-volume", "1");
   await h.page.click(".btn-buy");
@@ -65,16 +78,18 @@ test.describe.configure({ mode: "serial" });
 
 test(`${L}: leader's manual trade (SELL 3, TP/SL) is copied once by the follower browser with identical units/TP/SL, confirmed by the blocked amount, then closed when the leader closes; latency logged (FIXTURE)`, async () => {
   let relay: StartedRelay | null = null;
-  const leader = await launch(E2E);
-  const follower = await launch(E2E);
+  const leader = await launchBounded();
+  const follower = await launchBounded();
   try {
     relay = await startRelay({});
+    step("calibrate follower");
     await calibrateFollower(follower);
     await leader.page.click(".tab[data-tab='open']");
     const lp = await popup(leader);
     const fp = await popup(follower);
     await setRole(lp, "LEADER", relay.code, false);
     await setRole(fp, "FOLLOWER", relay.code, true);
+    step("roles saved; waiting for both browsers on the relay");
     expect(await until(async () => relay!.hub.connected("LEADER") && relay!.hub.connected("FOLLOWER"), 20_000)).toBe(true);
     // the leader popup shows the pairing code for the second browser
     await expect(lp.locator(".copier-code-show")).toHaveText(relay.code);
@@ -84,6 +99,7 @@ test(`${L}: leader's manual trade (SELL 3, TP/SL) is copied once by the follower
     expect(await until(async () => ((await storage(follower, "dg.copier.follower.v1")) as { status?: string } | null)?.status === "READY", 15_000)).toBe(true);
     await expect(fp.locator(".copier-follower")).toContainText("آماده", { timeout: 10_000 });
 
+    step("follower READY; owner trades in the leader browser");
     // The OWNER trades by hand in the leader browser.
     await leader.page.fill("#fx-volume", "3");
     await leader.page.fill(".tp-in", "52600");
@@ -97,6 +113,7 @@ test(`${L}: leader's manual trade (SELL 3, TP/SL) is copied once by the follower
     expect(last).toMatchObject({ ev: "order", side: "SELL", vol: 3, tp: "52600", sl: "52800" });
     expect(await until(async () => ((await storage(follower, "dg.copier.follower.v1")) as { copies?: { state: string }[] }).copies?.[0]?.state === "OPEN", 10_000)).toBe(true);
 
+    step("copy open confirmed; owner closes in the leader browser");
     // The owner closes by hand in the leader browser.
     await leader.page.click(".row-close");
     expect(await until(async () => (await fx(follower)).open.length === 0 && (await fx(follower)).blocked === 0, 20_000, 100)).toBe(true);
@@ -127,8 +144,8 @@ test(`${L}: leader's manual trade (SELL 3, TP/SL) is copied once by the follower
 
 test(`${L}: relay closed ⇒ the leader's trade is NOT copied, the leader popup shows a loud halt; the follower never clicks`, async () => {
   const relay = await startRelay({});
-  const leader = await launch(E2E);
-  const follower = await launch(E2E);
+  const leader = await launchBounded();
+  const follower = await launchBounded();
   try {
     await calibrateFollower(follower);
     await leader.page.click(".tab[data-tab='open']");
