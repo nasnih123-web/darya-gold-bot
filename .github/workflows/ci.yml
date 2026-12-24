@@ -49,8 +49,12 @@ jobs:
         run: |
           cp -r legacy "$RUNNER_TEMP/legacy"
           cd "$RUNNER_TEMP/legacy" && node test_logic.js
-      - name: Package (Chrome ZIP, Edge ZIP, source ZIP, Persian docs, SHA256SUMS)
+      - name: Package (Chrome ZIP, Edge ZIP, Firefox ZIP + unsigned XPI copy, relay ZIP, source ZIP, Persian docs, SHA256SUMS)
         run: npm run package
+      - name: Firefox — web-ext lint of the Firefox build (static AMO linter; Firefox runtime NOT tested in CI)
+        run: |
+          npx --yes web-ext@8.10.0 lint --source-dir dist-firefox --warnings-as-errors --output text 2>&1 | tee artifacts/release/WEB_EXT_LINT.txt
+          test "${PIPESTATUS[0]}" -eq 0
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: E2E build (production + FIXTURE signal source; never packaged)

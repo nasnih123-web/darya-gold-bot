@@ -18,8 +18,9 @@
     "ci": "npm run typecheck && npm run lint && npm run test && npm run build && npm run validate",
     "build:e2e": "node scripts/build-e2e.mjs",
     "e2e": "playwright test",
-    "package": "node scripts/build-relay.mjs && node scripts/package.mjs",
-    "build:relay": "node scripts/build-relay.mjs"
+    "package": "node scripts/build-relay.mjs && node scripts/build-firefox.mjs && node scripts/package.mjs",
+    "build:relay": "node scripts/build-relay.mjs",
+    "build:firefox": "node scripts/build-firefox.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -1,4 +1,4 @@
-// Packages the production build (dist/) for Chrome and Edge, the source (git archive of HEAD), unpacks the
+// Packages the production build (dist/) for Chrome and Edge, Firefox (dist-firefox/), the source (git archive of HEAD), unpacks the
 // two ZIPs for the E2E load test, copies the Persian docs and writes SHA256SUMS. Run `npm run build` first.
 // Deterministic: every packaged file gets the same timestamp, and `zip -X` drops extra attributes.
 import { createHash } from "node:crypto";
@@ -36,6 +36,16 @@ for (const target of ["chrome", "edge"]) {
   cpSync("dist", dir, { recursive: true });
   zipDir(dir, join(OUT, `darya-gold-bot-${target}-${ver}.zip`));
 }
+// 1.3.1: Firefox — the same bundles with the separate Firefox manifest (scripts/build-firefox.mjs → dist-firefox/).
+// The .xpi is a byte-identical copy of the ZIP: it is UNSIGNED, so release Firefox only accepts it as a
+// temporary add-on (about:debugging); a permanent install needs Mozilla signing (owner action, not done).
+if (!existsSync("dist-firefox/manifest.json")) throw new Error("run node scripts/build-firefox.mjs first (npm run package does)");
+{
+  const dir = join(stage, "firefox");
+  cpSync("dist-firefox", dir, { recursive: true });
+  zipDir(dir, join(OUT, `darya-gold-bot-firefox-${ver}.zip`));
+  cpSync(join(OUT, `darya-gold-bot-firefox-${ver}.zip`), join(OUT, `darya-gold-bot-firefox-${ver}.xpi`));
+}
 // 1.3: the local trade-copier relay (single-file Node bundle + start scripts), built by scripts/build-relay.mjs.
 if (!existsSync("dist-relay/copier-relay.cjs")) throw new Error("run node scripts/build-relay.mjs first (npm run package does)");
 zipDir("dist-relay", join(OUT, `darya-gold-copier-relay-${ver}.zip`));
@@ -59,6 +69,7 @@ const docs = [
   ["docs/reports/MULTISITE_REALTIME.md", "MULTISITE_REALTIME.fa.md"],
   ["docs/reports/REAL_PAGE_OBSERVATION_2026-12-24.md", "REAL_PAGE_OBSERVATION_2026-12-24.fa.md"],
   ["docs/COPIER.fa.md", "COPIER.fa.md"],
+  ["docs/FIREFOX.fa.md", "FIREFOX.fa.md"],
   ["docs/reports/TRADE_COPIER.md", "TRADE_COPIER.md"],
 ];
 for (const [src, dst] of docs) if (existsSync(src)) cpSync(src, join(OUT, dst));

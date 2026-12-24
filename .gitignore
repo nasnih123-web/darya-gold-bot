@@ -5,6 +5,7 @@ coverage/
 *.zip
 !legacy/**
 dist-e2e/
+dist-firefox/
 test-results/
 playwright-report/
 dist-relay/
